@@ -57,7 +57,7 @@ export function top({ code, t, all, base, icons, here = "" }) {
 <header class="top">
   <a class="brand" href="${base}${home(code)}">${emblem}Ronde</a>
   <nav aria-label="Ronde"><a href="${here}#watch">${esc(t.nav.watch)}</a><a href="${here}#why">${esc(t.nav.why)}</a><a href="${here}#measured">${esc(t.nav.measured)}</a><a href="${here}#faq">${esc(t.nav.faq)}</a></nav>
-  <details class="languages"><summary aria-label="${esc(t.language)}">${t.name}</summary><div>${all.map((l) => `<a href="${base}${home(l.code)}" hreflang="${l.code}" lang="${l.code}"${l.code === code ? ' aria-current="page"' : ""}>${l.t.name}</a>`).join("")}</div></details>
+  <details class="languages"><summary aria-label="${esc(t.language)}: ${t.name}">${t.name}</summary><div>${all.map((l) => `<a href="${base}${home(l.code)}" hreflang="${l.code}" lang="${l.code}"${l.code === code ? ' aria-current="page"' : ""}>${l.t.name}</a>`).join("")}</div></details>
   <a class="button small" href="${here}#get">${esc(t.nav.download)}</a>
 </header>
 `;
