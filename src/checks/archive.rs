@@ -2,9 +2,10 @@
 //! exhaust memory.
 use super::apple_archive;
 use crate::share::{Part, Share};
-use bzip2::read::MultiBzDecoder;
-use flate2::read::MultiGzDecoder;
+use bzip2::bufread::BzDecoder;
+use flate2::bufread::GzDecoder;
 use lzma_rust2::XzReader;
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
 /// Total size unpacked from one file, all levels included.
@@ -14,7 +15,13 @@ const LARGEST_CONTENT: u64 = 256 * 1024 * 1024;
 const SMALL_CONTENT: u64 = 8 * 1024 * 1024;
 static LARGE_ARCHIVES: Share = Share::new(3);
 const MOST_MEMBERS: usize = 20_000;
+/// Total size looked at for one file. The same bytes can count several times: a volume, then its files.
+/// Without this, a hostile disk image could have the same megabytes read thousands of times.
+const MOST_WORK: u64 = 3 * LARGEST_CONTENT;
 const ZIP: &[u8] = b"PK\x03\x04";
+const GZIP: &[u8] = b"\x1f\x8b\x08";
+const BZIP2: &[u8] = b"BZh";
+const XZ: &[u8] = b"\xfd7zXZ\0";
 /// Working memory an XZ file may ask for, in kB. The strongest usual setting needs 65 MB.
 const MOST_XZ_MEMORY: u32 = 128 * 1024;
 /// A disk image holds an installer, which holds a compressed archive, which holds the files.
@@ -24,6 +31,7 @@ const DEEPEST: u8 = 6;
 pub struct Budget {
     bytes: u64,
     members: usize,
+    work: u64,
     /// Something was not looked at: too large, locked with a password, or damaged.
     pub incomplete: bool,
     /// Held while a large archive is read.
@@ -32,7 +40,7 @@ pub struct Budget {
 
 impl Default for Budget {
     fn default() -> Self {
-        Budget { bytes: LARGEST_CONTENT, members: MOST_MEMBERS, incomplete: false, turn: None }
+        Budget { bytes: LARGEST_CONTENT, members: MOST_MEMBERS, work: MOST_WORK, incomplete: false, turn: None }
     }
 }
 
@@ -103,11 +111,11 @@ fn format(content: &[u8]) -> Option<Format> {
         Some(Format::DiskImage)
     } else if content.starts_with(ZIP) {
         Some(Format::Zip)
-    } else if content.starts_with(b"\x1f\x8b\x08") {
+    } else if content.starts_with(GZIP) {
         Some(Format::Gzip)
-    } else if content.starts_with(b"BZh") && content.get(4..10) == Some(BZIP2_BLOCK) {
+    } else if content.starts_with(BZIP2) && content.get(4..10) == Some(BZIP2_BLOCK) {
         Some(Format::Bzip2)
-    } else if content.starts_with(b"\xfd7zXZ\0") {
+    } else if content.starts_with(XZ) {
         Some(Format::Xz)
     } else if content.get(257..262) == Some(b"ustar") {
         Some(Format::Tar)
@@ -143,11 +151,13 @@ fn search_level<T>(
     if levels == 0 {
         return budget.give_up();
     }
-    let mut member =
-        |content: &[u8], budget: &mut Budget| look(content).or_else(|| search_level(content, levels - 1, budget, look));
+    if format == Format::DiskImage {
+        return search_image(content, levels, budget, look);
+    }
+    let mut member = |content: &[u8], budget: &mut Budget| search_member(content, levels, budget, look);
     let single = match format {
-        Format::Gzip => budget.read(MultiGzDecoder::new(content))?,
-        Format::Bzip2 => budget.read(MultiBzDecoder::new(content))?,
+        Format::Gzip => read_pieces(content, GZIP, budget, |rest, budget| budget.read(GzDecoder::new(rest)))?,
+        Format::Bzip2 => read_pieces(content, BZIP2, budget, |rest, budget| budget.read(BzDecoder::new(rest)))?,
         Format::Xz => read_xz(content, budget)?,
         Format::Payload => apple_archive::payload(content, budget)?,
         Format::Tar => return tar_members(content).find_map(|(_, content)| member(content, budget)),
@@ -157,23 +167,115 @@ fn search_level<T>(
             let files = apple_archive::installer_files(content, budget)?;
             return files.iter().find_map(|file| member(file, budget));
         }
-        Format::DiskImage => {
-            for volume in apple_archive::volumes(content, budget)? {
-                budget.incomplete |= apple_archive::has_hidden_files(&volume);
-                // First as a whole, then each file that starts on its own block.
-                let found = member(&volume, budget).or_else(|| {
-                    let files = apple_archive::files_in(&volume, budget);
-                    files.into_iter().find_map(|file| member(file, budget))
-                });
-                if found.is_some() {
-                    return found;
-                }
-            }
-            // A file can be made to look like both.
-            return if content.starts_with(ZIP) { search_zip(content, budget, member) } else { None };
-        }
+        Format::DiskImage => return None,
     };
     member(&single, budget)
+}
+
+/// Looks at one file of an archive, then inside it.
+fn search_member<T>(
+    content: &[u8],
+    levels: u8,
+    budget: &mut Budget,
+    look: &mut impl FnMut(&[u8]) -> Option<T>,
+) -> Option<T> {
+    budget.work = budget.work.checked_sub(content.len() as u64).or_else(|| budget.give_up())?;
+    look(content).or_else(|| search_level(content, levels - 1, budget, look))
+}
+
+fn search_image<T>(
+    content: &[u8],
+    levels: u8,
+    budget: &mut Budget,
+    look: &mut impl FnMut(&[u8]) -> Option<T>,
+) -> Option<T> {
+    for volume in apple_archive::volumes(content, budget)? {
+        budget.incomplete |= apple_archive::has_hidden_files(&volume);
+        // First as a whole, then each file that starts on its own block.
+        let found = search_member(&volume, levels, budget, look).or_else(|| {
+            let files = apple_archive::files_in(&volume, budget);
+            files.into_iter().find_map(|file| search_member(file, levels, budget, look))
+        });
+        // Their packed bytes were just looked at: only what they hold is new.
+        let found = found.or_else(|| {
+            let archives = archives_in(&volume, budget);
+            archives.into_iter().find_map(|archive| search_level(archive, levels - 1, budget, look))
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    // A file can be made to look like both.
+    if content.starts_with(ZIP) {
+        search_zip(content, budget, |content, budget| search_member(content, levels, budget, look))
+    } else {
+        None
+    }
+}
+
+/// The archives that start on their own block of a volume, one after the other.
+fn archives_in<'a>(volume: &'a [u8], budget: &mut Budget) -> Vec<&'a [u8]> {
+    const BLOCK: usize = apple_archive::BLOCK;
+    let zips = zips_in(volume);
+    let mut archives = Vec::new();
+    let mut at = 0;
+    while let Some(rest) = volume.get(at..).filter(|rest| !rest.is_empty()) {
+        let size = match format(rest) {
+            // Without its end, it cannot be opened.
+            Some(Format::Zip) => zips.get(&at).copied().or_else(|| budget.give_up()),
+            Some(Format::Tar) => Some(extent(rest, tar_members(rest).map(|(_, content)| content))),
+            Some(Format::Cpio) => Some(extent(rest, apple_archive::cpio_members(rest))),
+            // These say where they end only once they are open.
+            Some(Format::Gzip | Format::Bzip2 | Format::Xz) => {
+                archives.push(rest);
+                None
+            }
+            Some(Format::Installer | Format::Payload | Format::DiskImage) | None => None,
+        };
+        archives.extend(size.and_then(|size| rest.get(..size)));
+        at += size.unwrap_or_default().max(1).next_multiple_of(BLOCK);
+    }
+    archives
+}
+
+/// Where each zip of a volume starts, and its size. Its end says where its start is.
+fn zips_in(volume: &[u8]) -> HashMap<usize, usize> {
+    const END: usize = 22;
+    let read = |at: usize, size: usize| {
+        let bytes = volume.get(at..at + size)?;
+        Some(bytes.iter().rev().fold(0, |number, byte| number << 8 | usize::from(*byte)))
+    };
+    memchr::memmem::find_iter(volume, b"PK\x05\x06")
+        .filter_map(|end| {
+            let start = end.checked_sub(read(end + 12, 4)? + read(end + 16, 4)?)?;
+            Some((start, end + END + read(end + 20, 2)? - start))
+        })
+        .collect()
+}
+
+/// Up to the end of the last of these members.
+fn extent<'a>(archive: &'a [u8], members: impl Iterator<Item = &'a [u8]>) -> usize {
+    members.last().map_or(0, |last| last.as_ptr() as usize - archive.as_ptr() as usize + last.len())
+}
+
+/// Compressed data can be made of several pieces, one after the other. What follows the last one is not read.
+fn read_pieces(
+    mut rest: &[u8],
+    start: &[u8],
+    budget: &mut Budget,
+    read: impl Fn(&mut &[u8], &mut Budget) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    while rest.starts_with(start) {
+        let mut piece = read(&mut rest, budget)?;
+        // Nearly always the only one, and it can be large: moved, not copied.
+        if out.is_empty() {
+            out = piece;
+        } else {
+            out.append(&mut piece);
+        }
+    }
+    Some(out)
 }
 
 fn search_zip<T>(
@@ -201,7 +303,14 @@ fn search_zip<T>(
 pub fn read_xz(content: &[u8], budget: &mut Budget) -> Option<Vec<u8>> {
     // Its working memory alone can be large.
     budget.wait_for_turn();
-    budget.read(XzReader::new_mem_limit(content, true, MOST_XZ_MEMORY))
+    read_pieces(content, XZ, budget, |rest, budget| {
+        let piece = budget.read(XzReader::new_mem_limit(&mut *rest, false, MOST_XZ_MEMORY));
+        // Empty space may separate two pieces.
+        while let Some(after) = rest.strip_prefix(&[0; 4]) {
+            *rest = after;
+        }
+        piece
+    })
 }
 
 /// Name and content of each regular file in a tar. Stops at the first header that makes no sense.

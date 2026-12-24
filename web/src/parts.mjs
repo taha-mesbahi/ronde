@@ -15,12 +15,13 @@ export const emblem = `<svg class="emblem" viewBox="0 0 100 100" aria-hidden="tr
 export function head({ code, title, description, all, base, tag, data, index = true }) {
   const url = SITE + home(code), rtl = code === "ar";
   return `<!doctype html>
-<html lang="${code}"${rtl ? ' dir="rtl"' : ""}>
+<html lang="${code}"${rtl ? ' dir="rtl"' : ""}${index && !home(code) ? ` data-languages="${all.map((l) => l.code).join(" ")}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
+<script src="${base}lang.js?v=${tag}"></script>
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 ${index ? `<link rel="canonical" href="${url}">

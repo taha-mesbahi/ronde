@@ -12,7 +12,7 @@ use std::io::{Cursor, Read};
 
 const SECTOR: usize = 512;
 /// Files start on such a boundary on a Mac disk.
-const BLOCK: usize = 4096;
+pub const BLOCK: usize = 4096;
 /// The end of a disk image, which says where everything is.
 const TRAILER: usize = 512;
 /// When a program does not say how long it is.
@@ -114,14 +114,18 @@ fn volume(data: &[u8], table: &[u8], budget: &mut Budget) -> Vec<u8> {
 /// not be called clean.
 pub fn has_hidden_files(volume: &[u8]) -> bool {
     const KINDS: std::ops::RangeInclusive<u32> = 3..=14;
+    // The end of a disk image: version 4, 512 bytes. One inside another is not opened.
+    const IMAGE: &[u8] = b"koly\0\0\0\x04\0\0\x02\0";
+    if memchr::memmem::find(volume, IMAGE).is_some() {
+        return true;
+    }
     memchr::memmem::find_iter(volume, b"fpmc")
         .any(|at| number(volume, at + 4).is_some_and(|kind| KINDS.contains(&u32::from_le_bytes(kind))))
 }
 
 /// Programs, scripts, short texts and installers found in a volume, without reading its file system.
 pub fn files_in<'a>(volume: &'a [u8], budget: &mut Budget) -> Vec<&'a [u8]> {
-    let file = |start| {
-        let rest = volume.get(start..)?;
+    let mut file = |rest: &'a [u8]| {
         let size = if is_program(rest) {
             program_size(rest).unwrap_or(UNKNOWN_SIZE)
         } else if rest.starts_with(b"xar!") {
@@ -134,7 +138,7 @@ pub fn files_in<'a>(volume: &'a [u8], budget: &mut Budget) -> Vec<&'a [u8]> {
         };
         rest.get(..size.min(rest.len()))
     };
-    (0..volume.len()).step_by(BLOCK).filter_map(file).collect()
+    (0..volume.len()).step_by(BLOCK).filter_map(|start| file(volume.get(start..)?)).collect()
 }
 
 fn is_program(bytes: &[u8]) -> bool {
@@ -241,6 +245,7 @@ pub fn cpio_members(mut rest: &[u8]) -> impl Iterator<Item = &[u8]> {
 #[cfg(test)]
 mod tests {
     use super::super::archive::search;
+    use super::super::archive::tests::{gzip, zip};
     use super::*;
     use rayon::prelude::*;
     use std::fs;
@@ -313,6 +318,71 @@ mod tests {
             let args = ["create", "-quiet", "-srcfolder", "root", "-fs", system, "-format", format];
             let name = format!("{format}-{}.dmg", system.trim_end_matches('+'));
             assert_opens(&name, &folder.make("/usr/bin/hdiutil", &args, &name), system == "HFS+");
+        });
+    }
+
+    #[test]
+    fn opens_archives_inside_a_disk_image() {
+        let folder = Folder::new("nested");
+        fs::create_dir_all(folder.0.join("full")).unwrap();
+        let wanted = |kind: &str| format!("only in the {kind}\n").repeat(400);
+        let kinds = [("zip", ""), ("gz", ""), ("tar", "-cf"), ("tgz", "-czf"), ("tbz", "-cjf"), ("txz", "-cJf")];
+        for (kind, how) in kinds {
+            let (name, packed) = (format!("{kind}.txt"), format!("full/packed.{kind}"));
+            fs::write(folder.0.join(&name), wanted(kind)).unwrap();
+            match kind {
+                "zip" => fs::write(folder.0.join(&packed), zip(&[(&name, wanted(kind).as_bytes())])).unwrap(),
+                "gz" => fs::write(folder.0.join(&packed), gzip(wanted(kind).as_bytes())).unwrap(),
+                _ => {
+                    let mut tar = Command::new("/usr/bin/tar");
+                    assert!(tar.args([how, &packed, &name]).current_dir(&folder.0).status().unwrap().success());
+                }
+            }
+        }
+        ["APFS", "HFS+"].par_iter().for_each(|system| {
+            let name = format!("full-{}.dmg", system.trim_end_matches('+'));
+            let args = ["create", "-quiet", "-srcfolder", "full", "-fs", system, "-format", "UDZO"];
+            let image = folder.make("/usr/bin/hdiutil", &args, &name);
+            for (kind, _) in kinds {
+                let same = |file: &[u8]| (file == wanted(kind).as_bytes()).then_some(());
+                assert!(search(&image, &mut Budget::default(), &mut { same }).is_some(), "{kind} in {system}");
+            }
+            let mut budget = Budget::default();
+            assert!(search(&image, &mut budget, &mut |_| None::<()>).is_none());
+            assert!(!budget.incomplete, "{system}: not read to the end");
+        });
+        // One image inside another is not opened, so it is never called clean.
+        fs::create_dir_all(folder.0.join("twice")).unwrap();
+        fs::rename(folder.0.join("full-HFS.dmg"), folder.0.join("twice/inside.dmg")).unwrap();
+        let args = ["create", "-quiet", "-srcfolder", "twice", "-format", "UDZO"];
+        let mut budget = Budget::default();
+        search(&folder.make("/usr/bin/hdiutil", &args, "twice.dmg"), &mut budget, &mut |_| None::<()>);
+        assert!(budget.incomplete);
+    }
+
+    /// Each block claims to start a program, an archive or both, and none of them ever ends.
+    #[test]
+    fn a_hostile_disk_image_cannot_keep_ronde_busy() {
+        let folder = Folder::new("hostile");
+        let starts: [&[u8]; 4] = [b"\xcf\xfa\xed\xfe", b"PK\x03\x04", b"\x1f\x8b\x08", b"\xfd7zXZ\0"];
+        starts.par_iter().enumerate().for_each(|(number, start)| {
+            let mut block = start.to_vec();
+            block.resize(BLOCK, 7);
+            let root = folder.0.join(format!("{number}"));
+            fs::create_dir_all(&root).unwrap();
+            fs::write(root.join("many"), block.repeat(48 << 20 >> 12)).unwrap();
+            let args = ["create", "-quiet", "-srcfolder", &number.to_string(), "-format", "UDZO"];
+            let image = folder.make("/usr/bin/hdiutil", &args, &format!("{number}.dmg"));
+            let mut looked = 0;
+            let mut budget = Budget::default();
+            let began = std::time::Instant::now();
+            search(&image, &mut budget, &mut |content| {
+                looked += content.len();
+                None::<()>
+            });
+            println!("{start:?}: {} MB looked at in {:?}", looked >> 20, began.elapsed());
+            assert!(budget.incomplete && looked <= 768 << 20);
+            assert!(began.elapsed().as_secs() < 20);
         });
     }
 

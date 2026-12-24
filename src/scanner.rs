@@ -207,6 +207,8 @@ impl Scanner {
             Err(_) => {
                 let mut all = Answer { files: files.len(), ..Answer::default() };
                 for file in files {
+                    // An engine that cannot start is a problem to announce, not a file that could not be read.
+                    self.open()?;
                     match self.ask(&Request { files: vec![file.clone()], ..Request::default() }) {
                         Ok(mut answer) => {
                             all.threats.append(&mut answer.threats);

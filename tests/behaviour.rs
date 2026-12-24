@@ -6,8 +6,9 @@ use common::{Home, Running, state};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn is_paused(program: &Running) -> bool {
     (0..20).any(|_| {
@@ -116,4 +117,36 @@ fn sees_programs_that_last_an_instant() {
     let seen = watch.1.try_iter().filter(|line| line.contains("reads passwords in your keychain")).count();
     println!("{seen} of {TRIES} programs seen");
     assert!(seen * 10 >= TRIES * 9, "only {seen} of {TRIES} seen");
+}
+
+/// A program that writes all the time, such as one that keeps a journal, must not hide what arrives beside it.
+#[test]
+fn catches_a_file_that_arrives_beside_a_busy_one() {
+    let home = Home::new("busy");
+    let folder = home.0.join("Downloads");
+    fs::create_dir_all(&folder).unwrap();
+    let rule = format!("rule Invented {{ strings: $a = \"{}\" condition: $a }}", marker());
+    fs::create_dir_all(home.0.join("data/rules")).unwrap();
+    fs::write(home.0.join("data/rules/mine.yar"), rule).unwrap();
+    let watch = Running::start(&mut home.ronde(&["watch", folder.to_str().unwrap(), "--quiet"]));
+    watch.wait_for("Up to date");
+    let (stop, stopped) = channel::<()>();
+    let journal = folder.join("journal.txt");
+    let writer = thread::spawn(move || {
+        while stopped.recv_timeout(Duration::from_millis(50)) == Err(RecvTimeoutError::Timeout) {
+            fs::write(&journal, "still writing").unwrap();
+        }
+    });
+    thread::sleep(Duration::from_secs(1));
+    let file = folder.join("invoice.txt");
+    fs::write(&file, marker()).unwrap();
+    let start = Instant::now();
+    while file.exists() && start.elapsed() < Duration::from_secs(4) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let took = start.elapsed();
+    drop(stop);
+    writer.join().unwrap();
+    println!("in quarantine after {:.1} s", took.as_secs_f64());
+    assert!(!file.exists(), "still there after {took:?}");
 }

@@ -16,7 +16,7 @@ use crate::sentinel::{Live, Sentinel};
 use crate::store::Store;
 use crate::text::both;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +27,12 @@ use std::time::{Duration, Instant};
 
 /// Lets a download finish and groups the events of one file.
 const SETTLE: Duration = Duration::from_millis(400);
+/// A file that never stops changing is read anyway after this time.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// How often Ronde looks which files are ready.
+const LOOK: Duration = Duration::from_millis(100);
+/// Events taken at once, so that a flood of them never delays the reading for long.
+const HANDFUL: usize = 10_000;
 /// How often Ronde looks for new malware rules.
 const RULES_CHECK: Duration = Duration::from_secs(600);
 /// The file scanner takes much memory and is seldom needed: unused for this long, it is closed.
@@ -68,6 +74,26 @@ enum News {
     Changed(PathBuf),
     /// macOS lost track of some changes: everything has to be looked at again.
     Lost,
+}
+
+/// Files that just arrived or changed. Each one waits for its own calm: a program that writes all the
+/// time must not hide what arrives beside it.
+#[derive(Default)]
+struct Arrivals {
+    /// When each file changed for the first time since it was last read, and for the last time.
+    changes: HashMap<PathBuf, (Instant, Instant)>,
+}
+
+impl Arrivals {
+    fn notice(&mut self, path: PathBuf, now: Instant) {
+        self.changes.entry(path).or_insert((now, now)).1 = now;
+    }
+
+    /// Takes the files that can be read now.
+    fn ready(&mut self, now: Instant) -> Vec<PathBuf> {
+        let is_ready = |first: Instant, last: Instant| now - last >= SETTLE || now - first >= PATIENCE;
+        self.changes.extract_if(|_, (first, last)| is_ready(*first, *last)).map(|(path, _)| path).collect()
+    }
 }
 
 /// Watches until `live.stop` is set. Fails only when another Ronde is already watching.
@@ -265,18 +291,20 @@ impl Job<'_> {
         // What arrived while Ronde was not running.
         let mut lost = true;
 
-        let mut waiting = BTreeSet::new();
-        let mut last = Instant::now();
+        let mut arrivals = Arrivals::default();
+        let mut last_look = Instant::now();
         let mut last_check = Instant::now();
         while !self.live.is_stopping() {
-            match news.recv_timeout(SETTLE) {
-                Ok(News::Changed(path)) => {
-                    waiting.insert(path);
-                    last = Instant::now();
-                }
-                Ok(News::Lost) => {
-                    lost = true;
-                    last = Instant::now();
+            // Nothing waits to be read: Ronde can sleep longer.
+            let pause = if arrivals.changes.is_empty() { SETTLE } else { LOOK };
+            match news.recv_timeout(pause) {
+                Ok(first) => {
+                    for news in std::iter::once(first).chain(news.try_iter().take(HANDFUL)) {
+                        match news {
+                            News::Changed(path) => arrivals.notice(path, Instant::now()),
+                            News::Lost => lost = true,
+                        }
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err("macOS stopped sending file events".to_owned()),
@@ -291,14 +319,15 @@ impl Job<'_> {
                 }
                 (self.tell)(Message::Refused(refused_folders(folders, &self.options.home)));
             }
-            if last.elapsed() < SETTLE {
+            if last_look.elapsed() < LOOK {
                 continue;
             }
+            last_look = Instant::now();
             if std::mem::take(&mut lost) && read_again.send(()).is_err() {
                 return Err("the folders can no longer be read".to_owned());
             }
-            let changed: Vec<PathBuf> =
-                std::mem::take(&mut waiting).into_iter().filter(|path| path.is_file()).collect();
+            let mut changed = arrivals.ready(last_look);
+            changed.retain(|path| path.is_file());
             if changed.is_empty() {
                 locked(scanner).rest_after(REST);
                 continue;
@@ -385,4 +414,25 @@ pub fn new_startup_items(changed: &[PathBuf], home: &Path) -> Vec<Finding> {
         programs::startup_finding(item, signature, true, home)
     });
     new.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_file_does_not_hide_the_others() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let (journal, invoice) = (PathBuf::from("journal"), PathBuf::from("invoice"));
+        let mut arrivals = Arrivals::default();
+        arrivals.notice(invoice.clone(), at(0));
+        let mut read = Vec::new();
+        for millis in (0..=6000).step_by(100) {
+            arrivals.notice(journal.clone(), at(millis));
+            read.extend(arrivals.ready(at(millis)).into_iter().map(|path| (millis, path)));
+        }
+        // The one that never rests is read too, though not at each change.
+        assert_eq!(read, [(400, invoice), (5000, journal)]);
+    }
 }

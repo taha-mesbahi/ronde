@@ -7,6 +7,8 @@
   <a href="https://github.com/taha-mesbahi/ronde/releases/latest"><img src="assets/button-download.svg" height="52" alt="Download the app"></a>
 </p>
 
+<p align="center"><a href="https://taha-mesbahi.github.io/ronde/">taha-mesbahi.github.io/ronde</a></p>
+
 <p align="center">
   <a href="#why-a-mac-needs-one">Why</a> &nbsp;&nbsp;
   <a href="#measured">Measured</a> &nbsp;&nbsp;
@@ -17,7 +19,7 @@
 
 A free antivirus for the Mac, in one Rust program. It looks for viruses, ransomware, adware and spyware, watches over your Mac between two rounds, and says in plain words what to do.
 
-**Engines find, fixed rules decide, and your own AI only explains.** Nothing leaves your Mac.
+**Engines find, fixed rules decide, and your own AI only explains.** Nothing leaves your Mac. It is new, and no independent laboratory has tested it yet: keep the protections of macOS on.
 
 <p align="center"><img src="assets/demo.gif" width="800" alt="Ronde opens for the first time: four short steps, then a round. The lamp walks along a ring while nine checks finish, and the answer comes: nothing dangerous found on this Mac."></p>
 
@@ -79,7 +81,7 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 - It cannot see what programs with administrator rights do, nor pause them.
 - Malware running under your name could stop Ronde itself. Only a system extension approved by Apple is protected from this.
 - Ransomware that keeps the start of each file intact, or works slower than five documents in ten seconds, is not noticed live.
-- It does not read the whole disk, nor attachments kept inside Mail or Messages. Of photos and videos it reads the first megabyte. Files over 128 MB and archives locked with a password are counted as skipped.
+- It does not read the whole disk, nor attachments kept inside Mail or Messages. Of photos and videos it reads the first megabyte. Files over 128 MB, archives locked with a password and disk images inside other ones are counted as skipped.
 - It speaks English and French only.
 
 [SECURITY.md](SECURITY.md) says how it is built, and what it does not protect.

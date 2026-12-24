@@ -1,4 +1,8 @@
 # cargo deny check: known flaws, licences that fit the GPL-3.0, and only crates.io.
+#
+# Only what goes into the Mac app is checked. `Cargo.lock` also names libraries that the window library
+# uses on Linux, such as `proc-macro-error` (no longer maintained, RUSTSEC-2024-0370) and `glib` 0.18
+# (GHSA-wrw7-89jp-8q8g). They are never compiled here: `cargo tree --target aarch64-apple-darwin` shows it.
 [graph]
 targets = ["aarch64-apple-darwin"]
 

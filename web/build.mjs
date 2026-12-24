@@ -27,11 +27,11 @@ const date = lastChange();
 
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
-for (const file of ["site.css", "site.js"]) cpSync(`src/${file}`, `dist/${file}`);
+for (const file of ["site.css", "site.js", "lang.js"]) cpSync(`src/${file}`, `dist/${file}`);
 for (const folder of ["fonts", "shots", "social"]) cpSync(`src/${folder}`, `dist/${folder}`, { recursive: true });
 cpSync("src/icon.png", "dist/icon.png");
 // A new version of a script or a style has a new address, so that nobody mixes an old one with a new page.
-const tag = createHash("sha256").update(read("src/site.css")).update(read("src/site.js")).digest("hex").slice(0, 10);
+const tag = createHash("sha256").update(read("src/site.css")).update(read("src/site.js")).update(read("src/lang.js")).digest("hex").slice(0, 10);
 
 for (const { code, t } of all) {
   mkdirSync(`dist/${home(code)}`, { recursive: true });
@@ -49,7 +49,7 @@ ${all.map(({ code }) => `<url><loc>${SITE}${home(code)}</loc><lastmod>${date}</l
 </urlset>
 `);
 // Proves to Bing, Yandex and the others that indexnow.mjs speaks for this site. It is public by design.
-const KEY = "5e3cc6b2554d7d40f9f4432d368a5053";
+const KEY = "5e3cc6b2554d7d40f9f4432d368a5053"; // gitleaks:allow
 writeFileSync(`dist/${KEY}.txt`, KEY);
 // The same for Google Search Console: the proof is the one of the author's other site.
 cpSync("src/google41c2ff71a59b8192.html", "dist/google41c2ff71a59b8192.html");

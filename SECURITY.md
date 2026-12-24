@@ -10,7 +10,7 @@ An antivirus reads files made by attackers, so it is a target too.
 
 - **Files are read in a closed room.** A separate process opens them. macOS forbids it the network, other programs, and writing anywhere except its own memory of clean files. A booby-trapped file that took control of it would be locked in there.
 - **Written in Rust**, with unsafe code refused everywhere except in the small part that talks to macOS (`src/mac`). Arithmetic mistakes stop the program instead of going unnoticed.
-- **Archives have a budget.** Depth, size and memory are limited, and what goes over is counted as “not checked”.
+- **Archives have a budget.** Depth, size, memory and work are limited, and what goes over is counted as “not checked”.
 - **Hostile text stays text.** Names of files and programs are escaped, and invisible characters are shown. The page loads nothing, and runs only the exact script it was built with.
 - **The page cannot give orders by itself.** It sends a word and a number, which the app looks up in its own lists. Anything serious asks again in a window of macOS.
 - **The AI has no power.** It only sees a finding after the rules have decided. If it calls a real alert harmless, its answer is hidden.
@@ -30,6 +30,6 @@ Every change is checked for known flaws in the 274 libraries it uses, and for th
 
 ## State
 
-Version 0.6. No outside expert has reviewed it, and no independent laboratory has tested it. The app has no paid Apple signature, so macOS cannot tell you who made it: download it only from [this project's releases](https://github.com/taha-mesbahi/ronde/releases), and compare it with `SHA256SUMS.txt`.
+Version 0.6. No outside expert has reviewed it, and no independent laboratory has tested it. The app has no paid Apple signature, so macOS cannot tell you who made it: download it only from [this project's releases](https://github.com/taha-mesbahi/ronde/releases), and compare it with `SHA256SUMS.txt`. `gh attestation verify FILE --repo taha-mesbahi/ronde` proves that GitHub built it from this code.
 
 The parts worth reading first are `src/mac/kernel.rs`, `src/scanner.rs`, `src/checks/archive.rs`, `src/guard.rs` and `src/app/mod.rs`.
