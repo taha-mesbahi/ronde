@@ -69,7 +69,7 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 
 - **Quarantine:** a test virus was there 0.6 s after it arrived.
 - **Ransomware:** simulated, on 600 documents, 8 runs each. A script was paused after 5 to 23 documents, a fast program after 41 to 77. The safe copies gave all of them back.
-- **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The process that reads files takes up to 550 MB when it has to read everything again, then leaves.
+- **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The processes that read files took up to 400 MB each while they worked. Everything together stayed under 710 MB in everyday use.
 
 ## What it cannot do
 
@@ -120,9 +120,11 @@ If an AI runs on your Mac, on `127.0.0.1:8787` or at the address you give with `
 You need [Rust](https://rustup.rs) and Apple's command line tools.
 
 ```sh
-bash embedded/get-lulu.sh                         # the connection filter, checked by its fingerprint
+# The connection filter, checked by its fingerprint
+bash embedded/get-lulu.sh
+# Makes Ronde.app on the Desktop
 cargo build --release
-cargo run --release --example bundle -- app target/release/ronde ~/Desktop   # makes Ronde.app
+cargo run --release --example bundle -- app target/release/ronde ~/Desktop
 cargo test --release
 ```
 
