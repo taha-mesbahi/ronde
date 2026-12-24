@@ -13,6 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      # Two tests check the signature of the real connection filter.
+      - run: bash embedded/get-lulu.sh
       - run: cargo fmt --check
       - run: cargo clippy --locked --release --all-targets
       # The live tests pause programs and read what happens on the whole Mac: they are run by hand, on a real one.

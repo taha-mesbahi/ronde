@@ -51,4 +51,6 @@ ${all.map(({ code }) => `<url><loc>${SITE}${home(code)}</loc><lastmod>${date}</l
 // Proves to Bing, Yandex and the others that indexnow.mjs speaks for this site. It is public by design.
 const KEY = "5e3cc6b2554d7d40f9f4432d368a5053";
 writeFileSync(`dist/${KEY}.txt`, KEY);
+// The same for Google Search Console: the proof is the one of the author's other site.
+cpSync("src/google41c2ff71a59b8192.html", "dist/google41c2ff71a59b8192.html");
 console.log(`${all.length} languages, version ${version}`);
