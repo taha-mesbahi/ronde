@@ -49,4 +49,9 @@ jobs:
           version=$(head -n 1 .github/RELEASE)
           tail -n +3 .github/RELEASE > notes.md
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          gh release create "$version" out/* --draft --target "$GITHUB_SHA" --title "Ronde $version" --notes-file notes.md
+          # A draft can be built again. What people already downloaded never changes.
+          case "$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null)" in
+            true) gh release edit "$version" --target "$GITHUB_SHA" --notes-file notes.md && gh release upload "$version" out/* --clobber ;;
+            false) echo "::error::$version is already published: choose a new version." && exit 1 ;;
+            *) gh release create "$version" out/* --draft --target "$GITHUB_SHA" --title "Ronde $version" --notes-file notes.md ;;
+          esac

@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -84,6 +84,20 @@ pub fn rules_stamp(store: &Store) -> Vec<(PathBuf, Option<SystemTime>)> {
     sources.into_iter().map(|path| (path.clone(), date(&path))).collect()
 }
 
+/// Apple's rules. A Mac that was never updated may not have the ones about scripts yet:
+/// Ronde then works with the others, instead of not working at all.
+fn apple_sources(folder: &Path) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+    let mut sources = Vec::new();
+    for (name, is_needed) in [("XProtect.yara", true), ("XPScripts.yr", false)] {
+        match fs::read(folder.join(name)) {
+            Ok(source) => sources.push((name, source)),
+            Err(error) if !is_needed && error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{name}: {error}")),
+        }
+    }
+    Ok(sources)
+}
+
 impl Detector {
     /// Apple's newest rules, ClamAV's lists when they are here, and the user's own `.yar` files.
     pub fn load(store: &Store) -> Result<Detector, String> {
@@ -97,8 +111,7 @@ impl Detector {
         let mut compiler = Compiler::new();
         compiler.relaxed_re_syntax(true).enable_includes(false);
         let mut fingerprint = Sha256::new_with_prefix(env!("CARGO_PKG_VERSION"));
-        for name in ["XProtect.yara", "XPScripts.yr"] {
-            let source = fs::read(folder.join(name)).map_err(|error| format!("{name}: {error}"))?;
+        for (name, source) in apple_sources(&folder)? {
             compiler.new_namespace(name);
             compiler.add_source(source.as_slice()).map_err(|error| format!("{name}: {error}"))?;
             fingerprint.update(Sha256::digest(&source));
@@ -480,5 +493,24 @@ pub fn finding(found: &Match, home: &Path) -> Finding {
         links: Vec::new(),
         ai: AiAnswer::None,
         actions: vec![Action::Isolate(found.path.clone(), found.threat.clone())],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mac_without_apples_newest_rules_is_still_protected() {
+        let folder = std::env::temp_dir().join(format!("ronde-apple-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let names = |folder| apple_sources(folder).map(|sources| sources.into_iter().map(|(name, _)| name).collect());
+        let missing: Result<Vec<_>, _> = names(&folder);
+        assert!(missing.unwrap_err().starts_with("XProtect.yara"));
+        fs::write(folder.join("XProtect.yara"), "").unwrap();
+        assert_eq!(names(&folder), Ok(vec!["XProtect.yara"]));
+        fs::write(folder.join("XPScripts.yr"), "").unwrap();
+        assert_eq!(names(&folder), Ok(vec!["XProtect.yara", "XPScripts.yr"]));
+        fs::remove_dir_all(&folder).unwrap();
     }
 }
