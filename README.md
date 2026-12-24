@@ -69,7 +69,7 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 
 - **Quarantine:** a test virus was there 0.6 s after it arrived.
 - **Ransomware:** simulated, on 600 documents, 8 runs each. A script was paused after 5 to 23 documents, a fast program after 41 to 77. The safe copies gave all of them back.
-- **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The processes that read files took up to 400 MB each while they worked. Everything together stayed under 710 MB in everyday use.
+- **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The processes that read files took up to 400 MB each while they worked. Everything together stayed under 710 MB in normal use.
 
 ## What it cannot do
 
@@ -86,7 +86,7 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 
 ## Install
 
-You need a Mac with an Apple chip and macOS 14 or later. It has been tested on macOS 27 only so far.
+You need a Mac with an Apple chip and macOS 14 or later. The whole app has only been tried on macOS 27. Its automatic tests also pass on macOS 15 and 26.
 
 1. Download [the latest version](https://github.com/taha-mesbahi/ronde/releases/latest), open it, and drag Ronde to Applications.
 2. The first time, macOS says that it cannot check the app, because Apple charges for that check and I have not paid for it. Open *System Settings*, *Privacy & Security*, and choose *Open Anyway*. If you prefer not to, [build it yourself](#build-and-test).

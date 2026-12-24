@@ -8,4 +8,4 @@ v0.6.0
 
 Please read [what it cannot do](https://github.com/taha-mesbahi/ronde#what-it-cannot-do) before you rely on it. No independent laboratory has tested it, and no outside expert has reviewed the code.
 
-For Macs with an Apple chip, macOS 14 or later. Tested on macOS 27 only. [How to install](https://github.com/taha-mesbahi/ronde#install)
+For Macs with an Apple chip, macOS 14 or later. The whole app has only been tried on macOS 27. Its automatic tests also pass on macOS 15 and 26. [How to install](https://github.com/taha-mesbahi/ronde#install)
