@@ -1,0 +1,113 @@
+{
+  "name": "Français",
+  "title": "Ronde : antivirus gratuit et libre pour Mac",
+  "description": "Ronde cherche les virus, rançongiciels, publiciels et espions sur votre Mac, et dit quoi faire en mots simples. Gratuit, libre, et rien ne quitte votre Mac.",
+  "skip": "Aller au contenu",
+  "language": "Langue",
+  "nav": { "watch": "Ce qu'elle surveille", "why": "Pourquoi", "measured": "Mesures", "faq": "Questions", "download": "Télécharger" },
+  "hero": {
+    "h1": "Le veilleur de nuit de votre Mac",
+    "lead": "Ronde cherche les virus, les rançongiciels et les espions sur votre Mac. Puis elle vous dit, en mots simples, si quelque chose mérite votre attention.",
+    "cta": "Télécharger pour Mac",
+    "code": "Voir le code",
+    "note": "Gratuit et libre. Pour les Mac à puce Apple, macOS 14 ou plus récent.",
+    "alt": "La fenêtre de Ronde. Un anneau vert indique : rien de dangereux trouvé sur ce Mac. En dessous, quatre questions et leurs réponses."
+  },
+  "questions": {
+    "h2": "Quatre questions, quatre réponses",
+    "p": "Une ronde, c'est le tour que fait un veilleur de nuit, lampe à la main, pour vérifier que chaque porte est fermée. Sur votre Mac, elle en vérifie quatre.",
+    "items": [
+      { "h3": "Un de vos fichiers est-il dangereux ?", "p": "Elle lit les téléchargements, archives, images disque et installateurs sans les lancer, et repère les documents verrouillés par un rançongiciel." },
+      { "h3": "Un programme fait-il ce qu'il ne devrait pas ?", "p": "Elle regarde qui a fait chaque programme, ce qui démarre avec votre Mac, les pubs imposées et qui peut se connecter de l'extérieur." },
+      { "h3": "Ce Mac est-il bien fermé ?", "p": "Coupe-feu, chiffrement du disque, contrôle des apps, mises à jour : elle montre ce qui est coupé et ouvre le bon réglage." },
+      { "h3": "Quelqu'un vous espionne-t-il ?", "p": "Elle cherche les traces que laisse une intrusion, et les espions connus comme Pegasus une fois les listes publiques importées." }
+    ],
+    "honest": "Quand un contrôle n'a pas pu aboutir, Ronde dit « Non vérifié ». Jamais « sain » à la place."
+  },
+  "night": {
+    "h2": "Et pendant que vous dormez",
+    "p": "Une nuit inventée, avec ce que Ronde fait vraiment.",
+    "items": [
+      { "time": "22:40", "h3": "Une facture arrive", "p": "Un virus connu se cache dans l'archive. Ronde met le fichier en quarantaine, où il ne peut plus être ouvert." },
+      { "time": "23:15", "h3": "Une fenêtre demande votre mot de passe", "p": "On dirait macOS, mais c'est un voleur. Le programme derrière est mis en pause, et Ronde vous dit pourquoi." },
+      { "time": "01:50", "h3": "Des documents deviennent illisibles", "p": "Un rançongiciel les verrouille un par un. Ronde le met en pause après les premiers, puis vous les rend grâce à ses copies saines, si vous les avez activées." },
+      { "time": "03:30", "h3": "Un programme inconnu va sur internet", "p": "Le filtre de connexions, une fois activé, le retient jusqu'à ce que vous disiez oui ou non." },
+      { "time": "07:30", "h3": "Bonjour", "p": "Une phrase vous dit ce qui s'est passé. Un bouton vous dit quoi faire." }
+    ]
+  },
+  "why": {
+    "h2": "Pourquoi un Mac aussi a besoin d'un veilleur",
+    "facts": [
+      { "figure": "+38 %", "p": "de détections de logiciels malveillants sur Mac au premier semestre 2026, par rapport aux six mois d'avant.", "source": "ESET, décembre 2026" },
+      { "figure": "N° 1", "p": "Les voleurs de mots de passe ont été la nouvelle menace la plus courante sur Mac en 2025.", "source": "Objective-See, bilan annuel" },
+      { "figure": "45 %", "p": "de ce que Bitdefender arrête sur Mac est un cheval de Troie : un programme qui se fait passer pour un autre.", "source": "Bitdefender, novembre 2026" }
+    ],
+    "apple": "Apple l'a dit aussi. Au tribunal, en 2021, son responsable des logiciels a jugé",
+    "quote": "le niveau de menaces sur Mac inacceptable"
+  },
+  "adds": {
+    "h2": "Ce qu'elle ajoute à macOS",
+    "p": "macOS vérifie déjà une app à sa première ouverture, et quand elle change. Gardez cette protection. Ronde ajoute le reste de la journée.",
+    "items": [
+      { "h3": "Les fichiers dès leur arrivée", "p": "Lus aussitôt, même au fond d'une archive." },
+      { "h3": "Ce que font les programmes", "p": "Un voleur que personne ne connaît encore peut se trahir par ses gestes." },
+      { "h3": "Des copies saines de vos documents", "p": "Pour vous les rendre après un rançongiciel, une fois l'option activée." },
+      { "h3": "Ce qui sort de votre Mac", "p": "Le coupe-feu de macOS ne regarde que ce qui entre." }
+    ]
+  },
+  "decide": {
+    "h2": "Des règles décident, pas une IA",
+    "steps": [
+      { "h3": "Des moteurs cherchent", "p": "YARA-X avec les règles d'Apple, plus les listes de ClamAV quand vous les installez." },
+      { "h3": "Des règles fixes décident", "p": "Les mêmes preuves donnent toujours le même verdict." },
+      { "h3": "Votre propre IA explique", "p": "Si vous en avez une sur votre Mac. Elle ne peut jamais retirer une alerte." }
+    ]
+  },
+  "measured": {
+    "h2": "Ce qui a été mesuré",
+    "p": "À côté de ClamAV, l'antivirus libre le plus connu, sur le même Mac et les mêmes fichiers.",
+    "speed": "Lire un dossier de {mb} Mo",
+    "shorter": "Le plus court est le mieux",
+    "hidden": "Trouver un virus de test caché de {n} façons",
+    "longer": "Le plus long est le mieux",
+    "more": [
+      "Un virus de test était en quarantaine 0,6 seconde après son arrivée.",
+      "Un faux rançongiciel a été mis en pause après 5 à 77 documents sur 600, et les copies saines les ont tous rendus."
+    ],
+    "note": "Le 24 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 avec ses listes du jour. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs : cela ne dit pas combien de vraies menaces chacun attrape.",
+    "link": "Refaire la comparaison vous-même"
+  },
+  "limits": {
+    "h2": "Ce qu'elle ne fait pas",
+    "items": [
+      "Elle ne promet pas de tout attraper. Aucun outil ne le peut, et aucun laboratoire indépendant n'a encore testé Ronde.",
+      "Elle met un programme dangereux en pause juste après son lancement, pas avant : Apple réserve ce droit à des entreprises agréées.",
+      "Sans ClamAV, qui est gratuit, elle ne connaît que les règles de menaces d'Apple.",
+      "Elle ne remplace ni les mises à jour, ni une sauvegarde sur un disque que l'on débranche."
+    ]
+  },
+  "faq": {
+    "h2": "Questions",
+    "items": [
+      { "q": "Un Mac a-t-il besoin d'un antivirus ?", "a": "macOS a déjà de bonnes protections, et une personne qui fait ses mises à jour et utilise l'App Store est plutôt à l'abri. Mais les menaces augmentent : ESET a compté 38 % de détections de plus sur Mac au premier semestre 2026 que pendant les six mois d'avant. Une deuxième paire d'yeux aide surtout si vous installez des apps venues du web." },
+      { "q": "Ronde est-elle meilleure que XProtect, l'antivirus d'Apple ?", "a": "Elles ne font pas le même travail, gardez les deux. XProtect vérifie une app à sa première ouverture et quand elle change. Ronde utilise les mêmes règles d'Apple, lit les fichiers dès leur arrivée et regarde ce que font les programmes. Aucun laboratoire indépendant ne les a comparées." },
+      { "q": "Est-ce vraiment gratuit ?", "a": "Oui. Pas de compte, pas de version payante, pas de publicité. Ronde est un logiciel libre sous licence GPL-3.0 : chacun peut l'utiliser, l'étudier, le modifier et le partager." },
+      { "q": "Qu'est-ce que Ronde envoie sur internet ?", "a": "Rien. La partie qui lit vos fichiers n'a même pas le droit d'utiliser le réseau. Le filtre de connexions, facultatif, est LuLu, un programme à part d'Objective-See, qui peut chercher ses propres mises à jour." },
+      { "q": "Pourquoi macOS m'avertit-il la première fois ?", "a": "Apple vérifie les apps des développeurs qui paient un compte, ce que ce projet ne fait pas. Après l'avertissement, ouvrez Réglages Système, Confidentialité et sécurité, et choisissez Ouvrir quand même. Si vous préférez, construisez Ronde vous-même à partir de son code." },
+      { "q": "Sur quels Mac fonctionne-t-elle ?", "a": "Les Mac à puce Apple (M1 ou plus récent), avec macOS 14 ou plus récent. Elle n'a été testée que sur macOS 27 pour l'instant. Il n'y a pas de version pour les Mac Intel. L'app parle français et anglais." },
+      { "q": "Peut-elle arrêter Pegasus ou une attaque zero-day ?", "a": "Aucun outil ne peut le promettre. Ces espions visent surtout les téléphones, que Ronde ne vérifie pas. Elle peut chercher leurs traces connues sur votre Mac avec les listes publiques. Contre ce genre de menace, faites vite les mises à jour et activez le mode Isolement d'Apple." },
+      { "q": "Que devient un fichier dangereux ?", "a": "Il part en quarantaine, où il ne peut être ni ouvert ni lancé. Vous pouvez le reprendre ou le supprimer. Ronde ne supprime jamais rien d'elle-même." }
+    ]
+  },
+  "get": {
+    "h2": "Lancez votre première ronde",
+    "p": "Version {version}. Quatre petites étapes vous accueillent, et rien ne démarre avant votre accord.",
+    "steps": [
+      { "h3": "Mettez Ronde dans Applications", "p": "Ouvrez le fichier téléchargé et glissez l'app dedans." },
+      { "h3": "Ouvrez-la une première fois", "p": "macOS vous avertit, car Apple n'a pas vérifié l'app. Choisissez Ouvrir quand même dans Réglages Système, Confidentialité et sécurité." },
+      { "h3": "Ajoutez les listes de ClamAV, si vous voulez", "p": "C'est gratuit, et Ronde connaît alors plus de 540 000 menaces. Dans le Terminal :" }
+    ]
+  },
+  "footer": { "by": "Fait par", "name": "Projet indépendant, sans lien avec Apple, ClamAV ou Objective-See.", "security": "Sécurité" },
+  "missing": { "title": "Page introuvable", "h1": "Personne à cette porte", "p": "Cette adresse n'existe pas. Elle contient peut-être une faute de frappe.", "back": "Aller à la première page" }
+}

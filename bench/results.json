@@ -1,0 +1,30 @@
+{
+  "mac": "Apple M5 Pro, macOS 27.2.1",
+  "tools": {
+    "clamav": "ClamAV 1.5.5/28221/Thu Dec 24 07:26:25 2026"
+  },
+  "folder": {
+    "path": "/usr/share",
+    "files": 15744,
+    "megabytes": 546
+  },
+  "seconds": {
+    "ronde": 1.58,
+    "clamav": 43.82
+  },
+  "archives": {
+    "made": 16,
+    "found": {
+      "ronde": 16,
+      "clamav": 13
+    },
+    "missed": {
+      "ronde": [],
+      "clamav": [
+        "dmg-lzfse.dmg",
+        "dmg-lzma.dmg",
+        "pkg-latest.pkg"
+      ]
+    }
+  }
+}

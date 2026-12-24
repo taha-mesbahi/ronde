@@ -1,0 +1,7 @@
+/target
+/bin
+/embedded/LuLu.app
+/web/dist
+/PRODUCT.md
+/sample.html
+.DS_Store

@@ -1,0 +1,52 @@
+[package]
+name = "ronde"
+version = "0.6.0"
+edition = "2024"
+rust-version = "1.90"
+description = "A fast local security round for macOS. Engines find, rules decide, your own AI only explains."
+authors = ["Taha Mesbahi"]
+homepage = "https://taha-mesbahi.github.io/ronde/"
+repository = "https://github.com/taha-mesbahi/ronde"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+bzip2 = "0.6"
+core-foundation = "0.10"
+flate2 = "1.1"
+jiff = { version = "0.2", features = ["serde"] }
+libc = "0.2"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+maud = "0.28"
+md-5 = "0.10"
+memchr = "2.7"
+notify = "9.0"
+plist = "1.11"
+rayon = "1.12"
+security-framework = "3.7"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+yara-x = { version = "1.25", default-features = false, features = ["hash-module", "parallel-compilation"] }
+tao = "0.37.3"
+wry = "0.57.4"
+tray-icon = "0.26.1"
+window-vibrancy = "0.9.0"
+rfd = "0.17.2"
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-user-notifications = "0.3.2"
+block2 = "0.6.2"
+objc2-app-kit = "0.3.2"
+base64 = "0.23.1"
+pollster = "1.0.3"
+
+[profile.release]
+strip = true
+# This program reads files written by attackers: arithmetic mistakes must stop, not wrap.
+overflow-checks = true
+
+[dev-dependencies]
+resvg = { version = "0.51.0", default-features = false }

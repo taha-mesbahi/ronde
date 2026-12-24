@@ -1,0 +1,11 @@
+v0.6.0
+
+**The first public version.** A free antivirus for the Mac that says in plain words what to do.
+
+- Four questions, answered: are your files dangerous, is a program doing something it should not, is this Mac properly locked, is someone spying on you.
+- Between two rounds, the live watch puts known malware in quarantine and pauses ransomware, password thieves and hidden miners.
+- Four short steps welcome you the first time. Nothing starts before you say so.
+
+Please read [what it cannot do](https://github.com/taha-mesbahi/ronde#what-it-cannot-do) before you rely on it. No independent laboratory has tested it, and no outside expert has reviewed the code.
+
+For Macs with an Apple chip, macOS 14 or later. Tested on macOS 27 only. [How to install](https://github.com/taha-mesbahi/ronde#install)

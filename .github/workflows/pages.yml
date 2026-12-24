@@ -1,0 +1,51 @@
+name: Web page
+# Publishes the website, once GitHub Pages is turned on.
+on:
+  push:
+    branches: [main]
+    paths: [web/**, src/page/icons.rs, assets/icon.svg, bench/results.json, Cargo.toml, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: pages
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      pages: ${{ steps.look.outputs.pages }}
+    steps:
+      - id: look
+        name: Is GitHub Pages turned on? (Settings, Pages, Source, GitHub Actions)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then echo "pages=on" >> "$GITHUB_OUTPUT"; else echo "::notice::GitHub Pages is off, so the page is not published."; fi
+  publish:
+    needs: ready
+    if: needs.ready.outputs.pages == 'on'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm run build && npm run check
+        working-directory: web
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/dist
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Tell the search engines that take part in IndexNow (Bing, Yandex and others)
+        run: sleep 20 && node indexnow.mjs
+        working-directory: web
+        continue-on-error: true

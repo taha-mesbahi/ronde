@@ -1,0 +1,10 @@
+{
+  "name": "ronde-web",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs"
+  }
+}

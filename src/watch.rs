@@ -1,0 +1,388 @@
+//! Keeps an eye on this Mac all day, and starts again by itself after any problem.
+//!
+//! Four jobs run side by side, so that none delays the others: files that arrive, programs that
+//! start, what these programs do, and ransomware at work.
+use crate::checks::clean::{self, CleanFiles, key};
+use crate::checks::files::{self, Match, to_report, untrusted};
+use crate::checks::programs;
+use crate::copies::Copies;
+use crate::guard::{self, is_protected, protected_folders};
+use crate::incident::{self, Incident, Kind};
+use crate::mac::{self, Run, Signature};
+use crate::quarantine;
+use crate::round::{Action, Finding};
+use crate::scanner::{Request, Scanner};
+use crate::sentinel::{Live, Sentinel};
+use crate::store::Store;
+use crate::text::both;
+use notify::{Event, EventKind, RecursiveMode, Watcher};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Lets a download finish and groups the events of one file.
+const SETTLE: Duration = Duration::from_millis(400);
+/// How often Ronde looks for new malware rules.
+const RULES_CHECK: Duration = Duration::from_secs(600);
+/// The file scanner takes much memory and is seldom needed: unused for this long, it is closed.
+const REST: Duration = Duration::from_secs(30);
+/// Wait after a problem: doubles each time, up to the longest.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+const LONGEST_WAIT: Duration = Duration::from_secs(300);
+
+pub struct Options {
+    /// Pause dangerous programs, instead of only saying so.
+    pub pause: bool,
+    /// Keep a safe copy of each document.
+    pub copies: bool,
+    /// Move a file that matches known malware or adware to quarantine as soon as it arrives.
+    pub isolate: bool,
+    pub home: PathBuf,
+    /// One folder to watch, such as an external disk, instead of the usual ones.
+    pub only: Option<PathBuf>,
+}
+
+/// What the live watch says while it works.
+pub enum Message {
+    Started {
+        folders: usize,
+    },
+    /// Folders macOS does not let Ronde read. Empty when all is well.
+    Refused(Vec<PathBuf>),
+    /// Everything that was already there has been read.
+    Ready {
+        signatures: usize,
+    },
+    Alert(Box<Finding>),
+    Note(String),
+}
+
+pub type Tell<'a> = &'a (dyn Fn(Message) + Sync);
+
+enum News {
+    Changed(PathBuf),
+    /// macOS lost track of some changes: everything has to be looked at again.
+    Lost,
+}
+
+/// Watches until `live.stop` is set. Fails only when another Ronde is already watching.
+pub fn watch(store: &Store, options: &Options, live: &Live, tell: Tell) -> Result<(), String> {
+    let lock = store.watch_lock().map_err(|error| error.to_string())?;
+    let _lock = lock.ok_or("Ronde is already watching this Mac")?;
+    let mut wait = FIRST_WAIT;
+    loop {
+        let start = Instant::now();
+        let problem = Job { store, options, live, tell }.session();
+        if live.is_stopping() {
+            return Ok(());
+        }
+        if start.elapsed() > LONGEST_WAIT {
+            wait = FIRST_WAIT;
+        }
+        let problem = problem.err().unwrap_or_else(|| "the watch ended".to_owned());
+        tell(Message::Note(format!("{problem}. Starting again in {} s.", wait.as_secs())));
+        let again = Instant::now() + wait;
+        while Instant::now() < again {
+            if live.is_stopping() {
+                return Ok(());
+            }
+            thread::sleep(SETTLE);
+        }
+        wait = (wait * 2).min(LONGEST_WAIT);
+    }
+}
+
+/// The file scanner, shared by the jobs that read a few files at a time.
+type Shared = Mutex<Scanner>;
+
+fn locked(scanner: &Shared) -> MutexGuard<'_, Scanner> {
+    scanner.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Folders of the owner that macOS does not let this program open.
+pub fn refused_folders(folders: &[PathBuf], home: &Path) -> Vec<PathBuf> {
+    let refuses = |folder: &&PathBuf| {
+        folder.starts_with(home)
+            && folder.read_dir().is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+    };
+    folders.iter().filter(refuses).cloned().collect()
+}
+
+struct Job<'a> {
+    store: &'a Store,
+    options: &'a Options,
+    live: &'a Live,
+    tell: Tell<'a>,
+}
+
+impl Job<'_> {
+    fn session(&self) -> Result<(), String> {
+        let Job { store, options, live, tell } = *self;
+        let existing =
+            |folders: Vec<PathBuf>| -> Vec<PathBuf> { folders.into_iter().filter(|folder| folder.is_dir()).collect() };
+        let (malware, documents) = match &options.only {
+            Some(folder) => (vec![folder.clone()], vec![folder.clone()]),
+            None => (existing(files::watched_folders(&options.home)), existing(protected_folders(&options.home))),
+        };
+        let copies = if options.copies {
+            Some(Copies::open(store, options.home.join("Desktop")).map_err(|error| error.to_string())?)
+        } else {
+            None
+        };
+
+        let (malware_sender, malware_news) = mpsc::channel();
+        let (document_sender, document_news) = mpsc::channel();
+        let (malware_folders, document_folders) = (malware.clone(), documents.clone());
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+            let Ok(event) = event else {
+                let _ = malware_sender.send(News::Lost);
+                return;
+            };
+            if event.need_rescan() {
+                let _ = malware_sender.send(News::Lost);
+            }
+            if matches!(event.kind, EventKind::Access(_)) {
+                return;
+            }
+            for path in event.paths {
+                if is_protected(&path, &document_folders) {
+                    let _ = document_sender.send(path.clone());
+                }
+                if malware_folders.iter().any(|folder| path.starts_with(folder)) {
+                    let _ = malware_sender.send(News::Changed(path));
+                }
+            }
+        })
+        .map_err(|error| error.to_string())?;
+        let all: BTreeSet<PathBuf> = malware.iter().chain(&documents).cloned().collect();
+        for folder in &all {
+            watcher
+                .watch(folder, RecursiveMode::Recursive)
+                .map_err(|error| format!("{}: {error}", folder.display()))?;
+        }
+        let all: Vec<PathBuf> = all.into_iter().collect();
+        tell(Message::Started { folders: all.len() });
+        tell(Message::Refused(refused_folders(&all, &options.home)));
+
+        let over = AtomicBool::new(false);
+        let (launch_sender, launched) = mpsc::channel();
+        let report = |incident: Incident| self.report(incident);
+        let safe_copies = copies.as_ref();
+        let scanner = Mutex::new(Scanner::new(store));
+        thread::scope(|scope| {
+            // Started first: it watches while the rules are still being read.
+            let sentinel = Sentinel {
+                store,
+                live,
+                home: &options.home,
+                may_pause: options.pause,
+                launched: launch_sender,
+                report: &report,
+            };
+            let guards = vec![
+                scope.spawn(|| sentinel.stand(&over)),
+                scope.spawn(move || {
+                    let is_released = |run: Run| incident::is_released(store, run);
+                    guard::protect(&document_news, safe_copies, options.pause, is_released, report);
+                }),
+            ];
+            if let Some(copies) = &copies {
+                scope.spawn(|| {
+                    let copied = copies.keep_all(&documents);
+                    tell(Message::Note(format!("{copied} safe copies made or renewed.")));
+                });
+            }
+            let scanner = &scanner;
+            let judge = scope.spawn(move || self.judge_programs(scanner, &launched));
+            let (read_again, orders) = mpsc::channel();
+            let folders = &malware;
+            // Apart, because it is slow: a file that arrives now must not wait for it.
+            let reader = scope.spawn(move || self.catch_up(folders, &orders));
+            let result = self.look_for_malware(scanner, &malware, &malware_news, &read_again);
+            drop(read_again);
+            over.store(true, Ordering::Relaxed);
+            // Closes the channel, which ends the ransomware job.
+            drop(watcher);
+            let ended = guards.into_iter().chain([judge]).filter_map(|job| job.join().err()).count();
+            let read = reader.join().unwrap_or_else(|_| Err("reading the folders stopped unexpectedly".to_owned()));
+            if ended > 0 { Err("one of the jobs stopped unexpectedly".to_owned()) } else { read.and(result) }
+        })
+    }
+
+    fn report(&self, incident: Incident) {
+        (self.tell)(Message::Alert(Box::new(incident.finding(&self.options.home))));
+        if let Err(error) = incident::remember(self.store, &incident) {
+            (self.tell)(Message::Note(format!("the incident could not be saved: {error}")));
+        }
+    }
+
+    /// Compares each program that starts with known malware. Those already found clean cost nothing.
+    fn judge_programs(&self, scanner: &Shared, launched: &Receiver<(Run, PathBuf)>) {
+        let mut memory = CleanFiles::empty([0; 32]);
+        for (run, path) in launched {
+            if fs::symlink_metadata(&path).is_ok_and(|info| memory.contains(&key(&info))) {
+                continue;
+            }
+            if let Err(problem) = self.judge_program(scanner, &mut memory, run, &path) {
+                (self.tell)(Message::Note(problem));
+            }
+        }
+    }
+
+    fn judge_program(&self, scanner: &Shared, memory: &mut CleanFiles, run: Run, path: &Path) -> Result<(), String> {
+        let (answer, rules) = {
+            let mut scanner = locked(scanner);
+            (scanner.files(vec![path.to_path_buf()])?, scanner.rules()?)
+        };
+        if !memory.is_for(&rules.fingerprint) {
+            *memory = CleanFiles::load(self.store, clean::FILES, rules.fingerprint);
+        }
+        memory.add(&answer.clean);
+        for found in untrusted(answer.threats, self.store) {
+            if !incident::is_released(self.store, run) {
+                let culprit = incident::stop(run, self.options.pause);
+                let details = vec![path.display().to_string()];
+                self.report(Incident::new(Kind::Malware(found.threat), culprit.into_iter().collect(), details));
+            }
+        }
+        Ok(())
+    }
+
+    /// Judges each file as it arrives.
+    fn look_for_malware(
+        &self,
+        scanner: &Shared,
+        folders: &[PathBuf],
+        news: &Receiver<News>,
+        read_again: &Sender<()>,
+    ) -> Result<(), String> {
+        let mut stamp = files::rules_stamp(self.store);
+        // What arrived while Ronde was not running.
+        let mut lost = true;
+
+        let mut waiting = BTreeSet::new();
+        let mut last = Instant::now();
+        let mut last_check = Instant::now();
+        while !self.live.is_stopping() {
+            match news.recv_timeout(SETTLE) {
+                Ok(News::Changed(path)) => {
+                    waiting.insert(path);
+                    last = Instant::now();
+                }
+                Ok(News::Lost) => {
+                    lost = true;
+                    last = Instant::now();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err("macOS stopped sending file events".to_owned()),
+            }
+            if last_check.elapsed() > RULES_CHECK {
+                last_check = Instant::now();
+                let new_stamp = files::rules_stamp(self.store);
+                if new_stamp != stamp {
+                    stamp = new_stamp;
+                    lost = true;
+                    *locked(scanner) = Scanner::new(self.store);
+                }
+                (self.tell)(Message::Refused(refused_folders(folders, &self.options.home)));
+            }
+            if last.elapsed() < SETTLE {
+                continue;
+            }
+            if std::mem::take(&mut lost) && read_again.send(()).is_err() {
+                return Err("the folders can no longer be read".to_owned());
+            }
+            let changed: Vec<PathBuf> =
+                std::mem::take(&mut waiting).into_iter().filter(|path| path.is_file()).collect();
+            if changed.is_empty() {
+                locked(scanner).rest_after(REST);
+                continue;
+            }
+            let answer = locked(scanner).files(changed.clone())?;
+            for found in to_report(answer.threats, self.store) {
+                self.meet_threat(&found);
+            }
+            for finding in new_startup_items(&changed, &self.options.home) {
+                (self.tell)(Message::Alert(Box::new(finding)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads every folder at each order: at the start, and when macOS lost track of some changes.
+    fn catch_up(&self, folders: &[PathBuf], orders: &Receiver<()>) -> Result<(), String> {
+        while orders.recv().is_ok() {
+            // Several orders at once are only one.
+            while orders.try_recv().is_ok() {}
+            let signatures = self.read_all(folders)?;
+            (self.tell)(Message::Ready { signatures });
+        }
+        Ok(())
+    }
+
+    /// Folder by folder: a threat in Downloads is announced before the larger folders are read.
+    /// Returns how many malware descriptions were used.
+    fn read_all(&self, folders: &[PathBuf]) -> Result<usize, String> {
+        let mut scanner = Scanner::in_background(self.store);
+        for folder in folders {
+            let answer = scanner.ask(&Request { folders: vec![folder.clone()], ..Request::default() })?;
+            for found in to_report(answer.threats, self.store) {
+                self.meet_threat(&found);
+            }
+            if self.live.is_stopping() {
+                break;
+            }
+        }
+        Ok(scanner.rules()?.signatures)
+    }
+
+    /// A file that matches known malware goes to quarantine: it can neither be opened nor started there.
+    fn meet_threat(&self, found: &Match) {
+        if !found.path.exists() {
+            // Already moved, by the other job that reads files or by its owner.
+            return;
+        }
+        let mut finding = files::finding(found, &self.options.home);
+        if self.options.isolate {
+            match quarantine::isolate(self.store, &found.path, &found.threat) {
+                Ok(isolated) => {
+                    finding.title =
+                        both("A dangerous file was put in quarantine", "Un fichier dangereux a été mis en quarantaine");
+                    finding.steps = vec![both(
+                        "Nothing more to do. In the app, you can delete it for good, or give it back if it is yours.",
+                        "Rien de plus à faire. Dans l'app, vous pouvez le supprimer pour de bon, ou le reprendre s'il est à vous.",
+                    )];
+                    finding.actions = vec![Action::ShowQuarantine];
+                    (self.tell)(Message::Note(format!("in quarantine: {}", isolated.original.display())));
+                }
+                Err(error) => {
+                    (self.tell)(Message::Note(format!("{} could not be moved: {error}", found.path.display())));
+                }
+            }
+        }
+        (self.tell)(Message::Alert(Box::new(finding)));
+    }
+}
+
+/// Judges the startup items that just appeared or changed.
+pub fn new_startup_items(changed: &[PathBuf], home: &Path) -> Vec<Finding> {
+    let folders = mac::startup_folders();
+    if !changed.iter().any(|path| folders.iter().any(|folder| path.starts_with(folder))) {
+        return Vec::new();
+    }
+    let (items, _) = mac::startup_items(&folders);
+    let new = items.iter().filter(|item| changed.contains(&item.file)).filter_map(|item| {
+        let program = programs::payload(item);
+        if crate::install::is_ours(&item.file, program.as_deref()) {
+            return None;
+        }
+        let signature = program.map_or(Signature::Unknown, |path| Signature::of(&path));
+        programs::startup_finding(item, signature, true, home)
+    });
+    new.collect()
+}
