@@ -108,6 +108,7 @@
       { "h3": "Add ClamAV's lists, if you like", "p": "Free, and with them Ronde knows more than 540,000 threats. It then keeps them up to date by itself. In the Terminal, with Homebrew:" }
     ]
   },
+  "guides": { "h2": "Guides", "p": "Written for everyone, and checked on a real Mac.", "faq": "Questions", "others": "Other guides", "about": "By {author}, who makes Ronde. Checked on {date}.", "try": "Ronde does this for you", "tryp": "A free, open-source antivirus for the Mac. It looks for known malware, watches between two checks, and says in plain words what to do." },
   "footer": { "by": "Made by", "name": "Ronde is French for a watchman's round. Independent project, not connected with Apple, ClamAV or Objective-See.", "security": "Security" },
   "missing": { "title": "Page not found", "h1": "Nobody at this door", "p": "This address does not exist. It may have a typing mistake.", "back": "Go to the first page" }
 }

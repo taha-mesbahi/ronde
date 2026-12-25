@@ -1,7 +1,7 @@
 {
   "name": "Français",
   "title": "Ronde : antivirus gratuit et libre pour Mac",
-  "description": "Ronde cherche les virus, rançongiciels, publiciels et espions sur votre Mac, et dit quoi faire en mots simples. Gratuit, libre, et vos fichiers restent sur votre Mac.",
+  "description": "Ronde cherche les virus, rançongiciels, publiciels et espions sur votre Mac, et dit quoi faire en mots simples. Gratuit, libre, et vos fichiers y restent.",
   "skip": "Aller au contenu",
   "language": "Langue",
   "nav": { "watch": "Ce qu'elle surveille", "why": "Pourquoi", "measured": "Mesures", "faq": "Questions", "download": "Télécharger" },
@@ -108,6 +108,7 @@
       { "h3": "Ajoutez les listes de ClamAV, si vous voulez", "p": "C'est gratuit, et Ronde connaît alors plus de 540 000 menaces. Elle tient ensuite ces listes à jour toute seule. Dans le Terminal, avec Homebrew :" }
     ]
   },
+  "guides": { "h2": "Guides", "p": "Écrits pour tout le monde, et vérifiés sur un vrai Mac.", "faq": "Questions", "others": "Autres guides", "about": "Par {author}, qui fait Ronde. Vérifié le {date}.", "try": "Ronde le fait pour vous", "tryp": "Un antivirus gratuit et libre pour Mac. Il cherche les menaces connues, veille entre deux vérifications, et dit quoi faire en mots simples." },
   "footer": { "by": "Fait par", "name": "Projet indépendant, sans lien avec Apple, ClamAV ou Objective-See.", "security": "Sécurité" },
   "missing": { "title": "Page introuvable", "h1": "Personne à cette porte", "p": "Cette adresse n'existe pas. Elle contient peut-être une faute de frappe.", "back": "Aller à la première page" }
 }

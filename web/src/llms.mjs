@@ -2,7 +2,7 @@
 import { CODE, SITE, home } from "./parts.mjs";
 import { SOURCES } from "./page.mjs";
 
-export default function llms(t, { version, bench, all, date }) {
+export default function llms(t, { version, bench, all, date, guides, paths }) {
   const { folder, seconds, archives, mac, tools } = bench;
   return `# Ronde
 
@@ -49,6 +49,10 @@ ${t.limits.items.map((line) => `- ${line}`).join("\n")}
 ## Questions
 
 ${t.faq.items.map(({ q, a }) => `### ${q}\n\n${a}`).join("\n\n")}
+
+## Guides
+
+${guides.map((guide) => `- [${guide.h1}](${SITE}${paths[guide.id].en}): ${guide.lead}`).join("\n")}
 
 ## Links
 

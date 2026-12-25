@@ -1,5 +1,6 @@
 // The page, for one language. Everything a visitor or a machine reads is here as plain HTML; the script only moves it.
-import { AUTHOR, CODE, RELEASE, SITE, emblem, esc, foot, head, home, icon, top } from "./parts.mjs";
+import { cards } from "./guide.mjs";
+import { AUTHOR, CODE, RELEASE, SITE, emblem, esc, fill, foot, head, home, icon, top } from "./parts.mjs";
 
 export const SOURCES = [
   "https://www.eset.com/blog/en/home-topics/device-protection/can-macs-get-viruses/",
@@ -8,7 +9,6 @@ export const SOURCES = [
 ];
 const COURT = "https://9to5mac.com/2021/05/19/craig-federighi-mac-malware-problem/";
 const AREAS = ["files", "programs", "system", "spyware"], NIGHT = ["quarantine", "pause", "copies", "network", "watchman"], ADDS = ["files", "behaviour", "copies", "network"], DECIDE = ["search", "check", "ai"];
-const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
 
 /** The same sky on every build: stars placed by a small fixed sum, never by chance. */
 function stars() {
@@ -23,7 +23,7 @@ function bars(title, better, rows, most) {
     .map(([name, value, label]) => `<div><dt><bdi>${name}</bdi></dt><dd><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="${Math.max((value / most) * 100, 1.2).toFixed(1)}" height="10"/></svg><b><bdi dir="ltr">${label}</bdi></b></dd></div>`).join("")}</dl></figure>`;
 }
 
-export default function page({ code, t, all, base, version, bench, date, tag, icons, art }) {
+export default function page({ code, t, all, base, version, bench, date, tag, icons, art, guides, paths }) {
   const url = SITE + home(code), shot = code === "fr" ? "fr" : "en";
   const seconds = (n) => `${n.toLocaleString(code === "fr" ? "fr" : "en", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
   const { folder, seconds: took, archives } = bench;
@@ -108,19 +108,24 @@ ${top({ code, t, all, base, icons })}
   <div>${t.faq.items.map(({ q, a }, i) => `<details${i ? "" : " open"}><summary><h3>${esc(q)}</h3></summary><p>${esc(a)}</p></details>`).join("")}</div>
 </section>
 
+<section class="guides" id="guides">
+  <div class="text"><h2>${esc(t.guides.h2)}</h2><p>${esc(t.guides.p)}</p></div>
+  ${cards(guides, { base, code, paths })}
+</section>
+
 <section class="get" id="get">
   <div class="text"><h2>${esc(t.get.h2)}</h2><p>${esc(fill(t.get.p, { version }))}</p><p class="acts"><a class="button" href="${RELEASE}">${esc(t.hero.cta)}</a></p></div>
   <ol>${t.get.steps.map((step, i) => `<li><div><h3>${esc(step.h3)}</h3><p>${esc(step.p)}</p>${i === 2 ? '<pre dir="ltr">brew install clamav</pre>' : ""}</div></li>`).join("")}</ol>
 </section>
 </div>
 </main>
-${foot({ t, all, base, tag })}`;
+${foot({ code, t, all, base, tag, guides, paths })}`;
 }
 
-export function missing({ all, base, tag, icons }) {
+export function missing({ all, base, tag, icons, guides, paths }) {
   const { t } = all[0];
   return `${head({ code: "en", title: `${t.missing.title} | Ronde`, description: t.description, all, base, tag, index: false })}
 ${top({ code: "en", t, all, base, icons, here: base })}
 <main id="content"><div class="night alone"><section>${emblem}<h1>${esc(t.missing.h1)}</h1><p class="lead">${esc(t.missing.p)}</p><p class="acts"><a class="button" href="${base}">${esc(t.missing.back)}</a></p></section></div></main>
-${foot({ t, all, base, tag })}`;
+${foot({ code: "en", t, all, base, tag, guides, paths })}`;
 }

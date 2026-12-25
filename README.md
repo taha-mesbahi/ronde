@@ -96,6 +96,8 @@ You need a Mac with an Apple chip and macOS 14 or later. The whole app has only 
 
 macOS may ask again for access to your folders after each new version, for the same reason as in step 2.
 
+New to this? Read [Do Macs need antivirus software?](https://taha-mesbahi.github.io/ronde/do-macs-need-antivirus/), [How to check a Mac for viruses, for free](https://taha-mesbahi.github.io/ronde/check-mac-for-viruses/) and [ClamAV on a Mac](https://taha-mesbahi.github.io/ronde/clamav-mac/).
+
 To remove it: turn off *Open with your Mac* in Settings, uninstall the filter from LuLu's own menu if you turned it on, then put the app in the Trash.
 
 ## Command line

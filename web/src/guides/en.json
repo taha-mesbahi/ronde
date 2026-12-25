@@ -1,0 +1,301 @@
+[
+ {
+  "id": "antivirus",
+  "slug": "do-macs-need-antivirus",
+  "icon": "watchman",
+  "title": "Do Macs need antivirus software? An honest answer",
+  "description": "Your Mac already has an antivirus, XProtect. What it does, what it leaves out, who needs a second tool, and which ones are free.",
+  "h1": "Do Macs need antivirus software?",
+  "card": "What your Mac already does, what it leaves out, and who needs more.",
+  "lead": "Every Mac already has one. It is called XProtect, it is free, and it is on. If you keep macOS up to date and take your apps from the App Store, you are fairly well covered. A second tool is worth it if you install apps from the web, or keep other people's data on your Mac.",
+  "parts": [
+   {
+    "h2": "What your Mac already does",
+    "body": [
+     "Apple describes [three lines of defence](https://support.apple.com/guide/security/sec469d47bd8/web).",
+     {
+      "list": [
+       "**Before an app opens.** Gatekeeper checks who made it, and whether Apple has scanned it for known malware.",
+       "**When it opens.** XProtect compares it with a list of known malware, the first time and each time the app changes. A match is blocked and goes to the Trash.",
+       "**Afterwards.** XProtect looks for known infections from time to time, and removes them. Part of it watches for suspicious behaviour."
+      ]
+     },
+     "macOS looks for new malware lists every day. You have nothing to do."
+    ]
+   },
+   {
+    "h2": "What it leaves out",
+    "body": [
+     {
+      "list": [
+       "It reads apps when they open. A dangerous file can wait in your Downloads folder without a word.",
+       "It has no window. Nothing shows you what was checked, or when.",
+       "The firewall of macOS looks at what comes in. It does not look at what your programs send out.",
+       "No tool can stop you from typing your password into a fake window. Many Mac thieves count on that."
+      ]
+     }
+    ]
+   },
+   {
+    "h2": "Is the danger real?",
+    "body": [
+     "It is growing. [ESET counted 38% more malware detections on Macs](https://www.eset.com/blog/en/home-topics/device-protection/can-macs-get-viruses/) in the first half of 2026 than in the six months before. ESET sells antivirus software, so keep that in mind.",
+     "Patrick Wardle, who gives his tools away, found that [password thieves were the most common new kind of Mac malware](https://objective-see.org/blog/blog_0x84.html) in 2025. And in court in 2021, Apple's head of software spoke of [“a level of malware on the Mac that we don't find acceptable”](https://9to5mac.com/2021/05/19/craig-federighi-mac-malware-problem/)."
+    ]
+   },
+   {
+    "h2": "Who should add something?",
+    "body": [
+     {
+      "table": {
+       "head": [
+        "You",
+        "What is enough"
+       ],
+       "rows": [
+        [
+         "You only use the App Store, and macOS is up to date.",
+         "What macOS has. Leave automatic updates on."
+        ],
+        [
+         "You sometimes install apps from the web.",
+         "A free scanner, to read a file before you open it."
+        ],
+        [
+         "You opened a cracked app, or pasted a command that a web page gave you.",
+         "[A full check](guide:check), today. Both are common ways in."
+        ],
+        [
+         "You keep work files, or other people's data.",
+         "A tool that watches all day, and a backup on a disk you unplug."
+        ],
+        [
+         "Someone may be after you: journalist, activist, lawyer.",
+         "[Lockdown Mode](https://support.apple.com/en-us/105120), quick updates, and help from specialists."
+        ]
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "h2": "Which ones are free?",
+    "body": [
+     {
+      "list": [
+       "**Ronde**, by the author of this page. It uses Apple's rules and ClamAV's lists, says in plain words what to do, and watches between two checks. It is new, and no independent laboratory has tested it. [See what it does](home:).",
+       "**ClamAV**, by Cisco Talos. It works in the Terminal and looks only when you ask. [How to use it on a Mac](guide:clamav).",
+       "**The Objective-See tools**, by Patrick Wardle. Each does one job: [KnockKnock](https://objective-see.org/products/knockknock.html) lists what starts with your Mac, [BlockBlock](https://objective-see.org/products/blockblock.html) warns you when something new wants to."
+      ]
+     },
+     "If you prefer to pay, compare the results that [AV-TEST](https://www.av-test.org/en/antivirus/home-macos/) and [AV-Comparatives](https://av-comparatives.org/consumer/testmethod/mac-security-reviews/) publish for the Mac. These laboratories test with real malware."
+    ]
+   }
+  ],
+  "faq": [
+   {
+    "q": "Does a MacBook Air need something different?",
+    "a": "No. Every Mac runs the same macOS, with the same protections."
+   },
+   {
+    "q": "Will an antivirus slow my Mac down?",
+    "a": "It can, above all if it reads every file you open. Ronde takes about 45 MB of memory in the menu bar. The part that reads files starts when there is something to read, then stops."
+   },
+   {
+    "q": "Can I use two of them together?",
+    "a": "XProtect works beside any of them. But two tools that both watch every file mostly slow each other down: choose one."
+   }
+  ],
+  "published": "2026-12-25"
+ },
+ {
+  "id": "check",
+  "slug": "check-mac-for-viruses",
+  "icon": "search",
+  "title": "How to check a Mac for viruses, for free",
+  "description": "Four places to look in macOS, two free ways to read your files, and what to do if something is found. About ten minutes, without paying.",
+  "h1": "How to check a Mac for viruses, for free",
+  "card": "Four places to look, two free scanners, and what to do next.",
+  "lead": "Look at four places in macOS, then let a free scanner read your files. It takes about ten minutes. A window that says “your Mac is infected” proves nothing: it usually comes from a website.",
+  "parts": [
+   {
+    "h2": "First, that alarming window",
+    "body": [
+     "A web page cannot read the files of your Mac. If a countdown or a phone number appears in your browser, close the tab, and call nobody.",
+     "Do the alerts come back as notifications? You once allowed a website to send them. In Safari, open Settings, Websites, Notifications, and remove it."
+    ]
+   },
+   {
+    "h2": "Four places to look",
+    "body": [
+     {
+      "steps": [
+       {
+        "h3": "What starts with your Mac",
+        "p": "System Settings, General, Login Items & Extensions. Read both lists. Search the web for each name you do not know before you remove it."
+       },
+       {
+        "h3": "Profiles you did not ask for",
+        "p": "System Settings, General, Device Management. A profile lets a company manage a Mac, and some adware uses one to keep its settings in your browser. On a Mac of your own, the list is normally empty."
+       },
+       {
+        "h3": "Extensions in your browser",
+        "p": "In Safari, open Settings, then Extensions. Remove those you did not choose. Do the same in Chrome or Firefox."
+       },
+       {
+        "h3": "Programs that never rest",
+        "p": "Open Activity Monitor and click CPU. An unknown program that stays at the top for minutes deserves a search. Many odd names simply belong to macOS."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "h2": "Then, read your files",
+    "body": [
+     "**With a window.** [Ronde](home:#get) is free, and made by the author of this page. It reads your downloads, even inside archives, and looks at what starts with your Mac. When a check could not finish, it says “Not checked”, never “clean”.",
+     "**In the Terminal.** ClamAV reads the folder you give it. [Install it first](guide:clamav), then:",
+     {
+      "code": "clamscan -r --infected ~/Downloads"
+     },
+     "**Is Apple's own protection up to date?** On macOS 15 or later, this gives its version, and the day it arrived:",
+     {
+      "code": "xprotect version"
+     }
+    ]
+   },
+   {
+    "h2": "If something is found",
+    "body": [
+     {
+      "steps": [
+       {
+        "h3": "Do not open the file",
+        "p": "Put it in quarantine, or in the Trash, then empty the Trash."
+       },
+       {
+        "h3": "You already opened it?",
+        "p": "Cut the Wi-Fi. From another device, change your main passwords, starting with your email. Mac thieves often take saved passwords first."
+       },
+       {
+        "h3": "Update and restart",
+        "p": "Install the macOS updates that are waiting, restart, then check again."
+       },
+       {
+        "h3": "Still in doubt?",
+        "p": "Save your documents, then [erase the Mac](https://support.apple.com/en-us/102664). Put your documents back, but download each app again from its maker."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "h2": "What no check can tell you",
+    "body": [
+     "A clean result means that nothing known was found. It does not prove that nothing is there. Something new, or made to spy on one person, can go unnoticed by every tool, Ronde included."
+    ]
+   }
+  ],
+  "faq": [
+   {
+    "q": "Can I check my Mac online?",
+    "a": "No website can read your Mac. Some, such as VirusTotal, check one file that you send them, and share what they receive with security companies. Never send a private document."
+   },
+   {
+    "q": "Is a slow Mac a sign of a virus?",
+    "a": "Seldom. A disk that is almost full, an update at work or too many tabs explain it more often. Activity Monitor shows which program is busy."
+   },
+   {
+    "q": "Does macOS have a button to scan?",
+    "a": "No. XProtect works by itself. On macOS 15 or later, typing xprotect status in the Terminal says whether it is on."
+   }
+  ],
+  "published": "2026-12-25"
+ },
+ {
+  "id": "clamav",
+  "slug": "clamav-mac",
+  "icon": "files",
+  "title": "ClamAV on Mac: install it, update it, scan with it",
+  "description": "Four commands to install ClamAV on a Mac with Homebrew, repair the freshclam config file error, update the lists and scan a folder.",
+  "h1": "ClamAV on a Mac",
+  "card": "Four commands, and the fix for the freshclam config error.",
+  "lead": "ClamAV is a free, open-source antivirus by Cisco Talos. It works in the Terminal. With Homebrew, four commands install it, get its lists and scan a folder. The second one is easy to miss: without it, freshclam stops with “Can't open/parse the config file”.",
+  "parts": [
+   {
+    "h2": "Install it and scan a folder",
+    "body": [
+     {
+      "steps": [
+       {
+        "h3": "Install ClamAV",
+        "p": "You need [Homebrew](https://brew.sh).",
+        "code": "brew install clamav"
+       },
+       {
+        "h3": "Create its settings",
+        "p": "Homebrew only brings an example, and ClamAV refuses it as long as the line “Example” is there. This copies it without that line.",
+        "code": "cd \"$(brew --prefix)/etc/clamav\"\nsed '/^Example/d' freshclam.conf.sample > freshclam.conf"
+       },
+       {
+        "h3": "Get the malware lists",
+        "p": "More than 110 MB the first time, much less afterwards.",
+        "code": "freshclam"
+       },
+       {
+        "h3": "Scan a folder",
+        "p": "`-r` goes into the folders inside, and `--infected` only names the files that match. Nothing is deleted.",
+        "code": "clamscan -r --infected ~/Downloads"
+       }
+      ]
+     },
+     "To see it work without any danger, download the [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/). It is harmless, and every antivirus recognises it."
+    ]
+   },
+   {
+    "h2": "Keep the lists up to date",
+    "body": [
+     "On a Mac, nothing renews ClamAV's lists for you. Run `freshclam` from time to time, or let it work until the next restart, here six times a day:",
+     {
+      "code": "freshclam --daemon --checks=6"
+     },
+     "Do not download too often. ClamAV's servers then make you wait 24 hours. Be careful: `freshclam` says “You are on cool-down”, yet ends as if all went well. Read its answer."
+    ]
+   },
+   {
+    "h2": "With a window",
+    "body": [
+     "ClamAV has no window of its own on the Mac. Two apps give you one.",
+     {
+      "list": [
+       "**[ClamXAV](https://clamxav.com/)** is a paid app built on ClamAV's engine. It has a free trial.",
+       "**[Ronde](home:)** is free, and made by the author of this page. It does not run ClamAV. It reads its lists, keeps what is useful on a Mac, more than 540,000 descriptions, and searches with its own engine. Step 1 is then enough: Ronde gets the lists, and looks for new ones every four hours."
+      ]
+     }
+    ]
+   },
+   {
+    "h2": "How long does a scan take?",
+    "body": [
+     "On 24 December 2026, on one Mac (Apple M5 Pro), `clamscan` read a folder of {mb} MB in {clamav} seconds, with one core. Ronde took {ronde} seconds, with all of them.",
+     "A harmless test virus was also hidden in {made} ways, in archives, disk images and installers. ClamAV found {clamavFound}, Ronde {rondeFound}. This does not say how many real threats each one catches. [The script is public](https://github.com/taha-mesbahi/ronde/blob/main/bench/bench.py)."
+    ]
+   }
+  ],
+  "faq": [
+   {
+    "q": "Is ClamAV enough to protect a Mac?",
+    "a": "It finds known malware when you ask. It does not watch your Mac all day: its live scanning only exists on Linux. Keep the protections of macOS on."
+   },
+   {
+    "q": "Where does it keep its files?",
+    "a": "On a Mac with an Apple chip, the settings are in /opt/homebrew/etc/clamav and the lists in /opt/homebrew/var/lib/clamav. On an Intel Mac, both start with /usr/local instead of /opt/homebrew."
+   },
+   {
+    "q": "How do I remove it?",
+    "a": "Type brew uninstall clamav, then delete the two folders named above."
+   }
+  ],
+  "published": "2026-12-25"
+ }
+]

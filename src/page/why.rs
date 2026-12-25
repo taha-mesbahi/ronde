@@ -182,8 +182,8 @@ impl Page<'_> {
                         "Un virus de test était en quarantaine 0,6 seconde après son arrivée.",
                     )) }
                     li { (self.say(
-                        "Simulated ransomware was paused after 5 to 77 documents out of 600, and the safe copies gave all of them back.",
-                        "Un faux rançongiciel a été mis en pause après 5 à 77 documents sur 600, et les copies saines les ont tous rendus.",
+                        "Simulated ransomware was paused after 5 to 58 documents out of 600, and the safe copies gave all of them back.",
+                        "Un faux rançongiciel a été mis en pause après 5 à 58 documents sur 600, et les copies saines les ont tous rendus.",
                     )) }
                 }
                 p.note {
