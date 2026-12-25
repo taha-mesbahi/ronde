@@ -74,7 +74,7 @@
       "A test virus was in quarantine 0.6 second after it arrived.",
       "Simulated ransomware was paused after 5 to 58 documents out of 600, and the safe copies gave all of them back."
     ],
-    "note": "24 December 2026, one Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 with the same day's lists. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
+    "note": "24 and 25 December 2026, one Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 with its lists of 24 December. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
     "link": "Run the comparison yourself"
   },
   "limits": {

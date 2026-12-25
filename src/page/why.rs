@@ -188,8 +188,8 @@ impl Page<'_> {
                 }
                 p.note {
                     (self.say(
-                        "24 December 2026, on one Mac (Apple M5 Pro, macOS 27.2.1), next to ClamAV 1.5.5 with the same day's lists. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
-                        "Le 24 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), à côté de ClamAV 1.5.5 avec ses listes du jour. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs\u{A0}: cela ne dit pas combien de vraies menaces chacun attrape.",
+                        "24 and 25 December 2026, on one Mac (Apple M5 Pro, macOS 27.2.1), next to ClamAV 1.5.5 with its lists of 24 December. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
+                        "Les 24 et 25 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), à côté de ClamAV 1.5.5 avec ses listes du 24 décembre. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs\u{A0}: cela ne dit pas combien de vraies menaces chacun attrape.",
                     ))
                 }
             }
