@@ -273,10 +273,28 @@ mod tests {
             assert!(command.output().unwrap().status.success(), "{command:?}");
             fs::read(self.0.join(name)).unwrap()
         }
+
+        /// When several images are made at once, macOS sometimes leaves one attached for good.
+        fn detach_images(&self) {
+            let hdiutil = |args: &[&str]| Command::new("/usr/bin/hdiutil").args(args).output();
+            let (Ok(folder), Ok(info)) = (fs::canonicalize(&self.0), hdiutil(&["info"])) else { return };
+            let mut ours = false;
+            for line in String::from_utf8_lossy(&info.stdout).lines() {
+                if let Some((_, image)) = line.split_once("image-path").and_then(|(_, rest)| rest.split_once(": ")) {
+                    ours = Path::new(image).starts_with(&folder);
+                } else if ours
+                    && let Some(disk) = line.split_whitespace().next().filter(|disk| disk.starts_with("/dev/"))
+                {
+                    let _ = hdiutil(&["detach", "-quiet", "-force", disk]);
+                    ours = false;
+                }
+            }
+        }
     }
 
     impl Drop for Folder {
         fn drop(&mut self) {
+            self.detach_images();
             let _ = fs::remove_dir_all(&self.0);
         }
     }
