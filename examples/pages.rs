@@ -4,6 +4,7 @@
 //!   cargo run --example pages -- FOLDER
 use ronde::checks::JOBS;
 use ronde::filter::Filter;
+use ronde::lists::Update;
 use ronde::page::desk::{Contact, Desk, Switches, Trust, Watch};
 use ronde::round::{Round, Severity, Status};
 use ronde::text::{Lang, both};
@@ -50,7 +51,11 @@ fn desk() -> Desk {
         contacts,
         isolated: serde_json::from_value(isolated).unwrap_or_default(),
         journal: Vec::new(),
-        switches: Switches { watch: true, login: true, pause: true, isolate: true, copies: false },
+        switches: Switches { watch: true, login: true, pause: true, isolate: true, copies: false, lists: true },
+        lists: Some(Update {
+            done: Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(1)),
+            ..Update::default()
+        }),
         filter: Filter::On,
         is_new: false,
         is_in_place: true,
@@ -80,6 +85,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut states = vec![
         ("clear".to_owned(), clear(), desk()),
         ("alert".to_owned(), alert, desk()),
+        ("without-clamav".to_owned(), clear(), Desk { lists: None, ..desk() }),
         ("welcome".to_owned(), nothing(), new),
     ];
     states.extend((0..=JOBS.len()).map(|done| (format!("running-{done}"), nothing(), running(done))));

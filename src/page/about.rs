@@ -78,8 +78,8 @@ impl Page<'_> {
             }
             p.note.block {
                 (self.say(
-                    "Written in Rust. Ronde sends nothing and downloads nothing. It comes with no warranty.",
-                    "Écrit en Rust. Ronde n'envoie rien et ne télécharge rien. Il est fourni sans aucune garantie.",
+                    "Written in Rust. Your files never leave your Mac. Ronde comes with no warranty.",
+                    "Écrit en Rust. Vos fichiers ne quittent jamais votre Mac. Ronde est fournie sans aucune garantie.",
                 ))
                 br;
                 "Version " (env!("CARGO_PKG_VERSION")) " · © 2026 Taha Mesbahi"

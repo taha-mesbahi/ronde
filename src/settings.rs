@@ -10,6 +10,8 @@ pub struct Settings {
     pub pause: bool,
     pub isolate: bool,
     pub copies: bool,
+    /// Let ClamAV's updater look for new malware lists.
+    pub lists: bool,
     /// `auto`, `light` or `dark`.
     pub theme: String,
     /// `auto`, `en` or `fr`.
@@ -24,6 +26,7 @@ impl Default for Settings {
             pause: true,
             isolate: true,
             copies: false,
+            lists: true,
             theme: "auto".to_owned(),
             lang: "auto".to_owned(),
         }

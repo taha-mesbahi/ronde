@@ -48,6 +48,7 @@ pub struct Rules {
     pub signatures: usize,
     pub sources: String,
     pub date: Option<Timestamp>,
+    pub lists_date: Option<Timestamp>,
     /// Extra rule files that could not be used.
     pub rejected: Vec<String>,
     pub fingerprint: [u8; 32],
@@ -82,6 +83,7 @@ pub fn serve(store: &Store, background: bool) -> Result<(), String> {
         signatures: detector.signatures,
         sources: detector.sources(),
         date: detector.date,
+        lists_date: detector.lists_date,
         rejected: detector.rejected.clone(),
         fingerprint: detector.fingerprint,
     }))?;

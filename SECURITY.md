@@ -14,7 +14,8 @@ An antivirus reads files made by attackers, so it is a target too.
 - **Hostile text stays text.** Names of files and programs are escaped, and invisible characters are shown. The page loads nothing, and runs only the exact script it was built with.
 - **The page cannot give orders by itself.** It sends a word and a number, which the app looks up in its own lists. Anything serious asks again in a window of macOS.
 - **The AI has no power.** It only sees a finding after the rules have decided. If it calls a real alert harmless, its answer is hidden.
-- **Nothing is sent.** The only connection Ronde can open is to an AI on the same Mac. It downloads nothing, not even its own updates.
+- **Nothing about you is sent.** The only connection Ronde itself can open is to an AI on the same Mac. It does not even look for its own updates.
+- **ClamAV's updater works in a closed room too.** If you installed ClamAV, its own program `freshclam` looks for new lists every four hours and verifies their signature. It could be swapped for another program, so macOS only lets it ask for addresses, open encrypted connections and write in the folder of its lists. It cannot read your files or start anything (`tests/updater.rs`). ClamAV's servers see your internet address, and a random number that ClamAV gives each installation. A switch in the settings turns this off.
 - **LuLu is included untouched.** Its fingerprint is checked when the app is built, and Objective-See's signature before each opening.
 - **What it remembers** is readable by you only, in `~/Library/Application Support/Ronde`.
 

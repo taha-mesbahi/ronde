@@ -6,7 +6,7 @@ use ronde::sentinel::Live;
 use ronde::store::{Store, write_private};
 use ronde::text::{Lang, printable};
 use ronde::watch::Message;
-use ronde::{app, incident, install, mac, page, sample, watch};
+use ronde::{app, incident, install, lists, mac, page, sample, watch};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -23,6 +23,7 @@ Ronde, a security round for your Mac
   ronde uninstall       Stop it and no longer open it at login
   ronde release         Let a program paused by the live watch continue
   ronde scan PATH       Look for malware in one file, folder or disk, now
+  ronde update          Get ClamAV's new malware lists now. The app does it by itself
   ronde accept          Trust the new programs and ports of the last check
   ronde import PATH     Add spyware lists (a .stix2 file, or a folder of them)
   ronde test-ai         Count how often your local AI can be fooled
@@ -187,6 +188,14 @@ fn run(options: &Options) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        ("update", None) => match lists::update(&store()?).problem {
+            None => {
+                println!("ClamAV's lists are up to date.");
+                Ok(ExitCode::SUCCESS)
+            }
+            Some(problem) => Err(problem),
+        },
+        (lists::COMMAND, None) => Err(lists::become_updater()),
         (scanner::COMMAND, mode) => {
             let background = mode.as_deref().is_some_and(|mode| mode == Path::new(scanner::BACKGROUND));
             scanner::serve(&store()?, background)?;

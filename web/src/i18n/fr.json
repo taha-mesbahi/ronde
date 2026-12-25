@@ -1,7 +1,7 @@
 {
   "name": "Français",
   "title": "Ronde : antivirus gratuit et libre pour Mac",
-  "description": "Ronde cherche les virus, rançongiciels, publiciels et espions sur votre Mac, et dit quoi faire en mots simples. Gratuit, libre, et rien ne quitte votre Mac.",
+  "description": "Ronde cherche les virus, rançongiciels, publiciels et espions sur votre Mac, et dit quoi faire en mots simples. Gratuit, libre, et vos fichiers restent sur votre Mac.",
   "skip": "Aller au contenu",
   "language": "Langue",
   "nav": { "watch": "Ce qu'elle surveille", "why": "Pourquoi", "measured": "Mesures", "faq": "Questions", "download": "Télécharger" },
@@ -72,7 +72,7 @@
     "longer": "Le plus long est le mieux",
     "more": [
       "Un virus de test était en quarantaine 0,6 seconde après son arrivée.",
-      "Un faux rançongiciel a été mis en pause après 5 à 77 documents sur 600, et les copies saines les ont tous rendus."
+      "Un faux rançongiciel a été mis en pause après 5 à 58 documents sur 600, et les copies saines les ont tous rendus."
     ],
     "note": "Le 24 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 avec ses listes du jour. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs : cela ne dit pas combien de vraies menaces chacun attrape.",
     "link": "Refaire la comparaison vous-même"
@@ -92,7 +92,7 @@
       { "q": "Un Mac a-t-il besoin d'un antivirus ?", "a": "macOS a déjà de bonnes protections, et une personne qui fait ses mises à jour et utilise l'App Store est plutôt à l'abri. Mais les menaces augmentent : ESET a compté 38 % de détections de plus sur Mac au premier semestre 2026 que pendant les six mois d'avant. Une deuxième paire d'yeux aide surtout si vous installez des apps venues du web." },
       { "q": "Ronde est-elle meilleure que XProtect, l'antivirus d'Apple ?", "a": "Elles ne font pas le même travail, gardez les deux. XProtect vérifie une app à sa première ouverture et quand elle change. Ronde utilise les mêmes règles d'Apple, lit les fichiers dès leur arrivée et regarde ce que font les programmes. Aucun laboratoire indépendant ne les a comparées." },
       { "q": "Est-ce vraiment gratuit ?", "a": "Oui. Pas de compte, pas de version payante, pas de publicité. Ronde est un logiciel libre sous licence GPL-3.0 : chacun peut l'utiliser, l'étudier, le modifier et le partager." },
-      { "q": "Qu'est-ce que Ronde envoie sur internet ?", "a": "Rien. La partie qui lit vos fichiers n'a même pas le droit d'utiliser le réseau. Le filtre de connexions, facultatif, est LuLu, un programme à part d'Objective-See, qui peut chercher ses propres mises à jour." },
+      { "q": "Qu'est-ce que Ronde envoie sur internet ?", "a": "Rien sur vous ni sur vos fichiers : la partie qui les lit n'a même pas le droit d'utiliser le réseau. Si vous ajoutez ClamAV, son propre outil demande les nouvelles listes à ses serveurs toutes les quatre heures. Ils voient votre adresse internet et un numéro tiré au hasard que ClamAV donne à chaque installation. Un interrupteur permet de l'arrêter. Le filtre de connexions, facultatif, est LuLu, un programme à part d'Objective-See, qui peut chercher ses propres mises à jour." },
       { "q": "Pourquoi macOS m'avertit-il la première fois ?", "a": "Apple vérifie les apps des développeurs qui paient un compte, ce que ce projet ne fait pas. Après l'avertissement, ouvrez Réglages Système, Confidentialité et sécurité, et choisissez Ouvrir quand même. Si vous préférez, construisez Ronde vous-même à partir de son code." },
       { "q": "Sur quels Mac fonctionne-t-elle ?", "a": "Les Mac à puce Apple (M1 ou plus récent), avec macOS 14 ou plus récent. L'app entière n'a été essayée que sur macOS 27. Ses tests automatiques passent aussi sur macOS 15 et 26. Il n'y a pas de version pour les Mac Intel. L'app parle français et anglais." },
       { "q": "Peut-elle arrêter Pegasus ou une attaque zero-day ?", "a": "Aucun outil ne peut le promettre. Ces espions visent surtout les téléphones, que Ronde ne vérifie pas. Elle peut chercher leurs traces connues sur votre Mac avec les listes publiques. Contre ce genre de menace, faites vite les mises à jour et activez le mode Isolement d'Apple." },
@@ -105,7 +105,7 @@
     "steps": [
       { "h3": "Mettez Ronde dans Applications", "p": "Ouvrez le fichier téléchargé et glissez l'app dedans." },
       { "h3": "Ouvrez-la une première fois", "p": "macOS vous avertit, car Apple n'a pas vérifié l'app. Choisissez Ouvrir quand même dans Réglages Système, Confidentialité et sécurité." },
-      { "h3": "Ajoutez les listes de ClamAV, si vous voulez", "p": "C'est gratuit, et Ronde connaît alors plus de 540 000 menaces. Dans le Terminal :" }
+      { "h3": "Ajoutez les listes de ClamAV, si vous voulez", "p": "C'est gratuit, et Ronde connaît alors plus de 540 000 menaces. Elle tient ensuite ces listes à jour toute seule. Dans le Terminal, avec Homebrew :" }
     ]
   },
   "footer": { "by": "Fait par", "name": "Projet indépendant, sans lien avec Apple, ClamAV ou Objective-See.", "security": "Sécurité" },

@@ -19,7 +19,7 @@
 
 A free antivirus for the Mac, in one Rust program. It looks for viruses, ransomware, adware and spyware, watches over your Mac between two rounds, and says in plain words what to do.
 
-**Engines find, fixed rules decide, and your own AI only explains.** Nothing leaves your Mac. It is new, and no independent laboratory has tested it yet: keep the protections of macOS on.
+**Engines find, fixed rules decide, and your own AI only explains.** Your files never leave your Mac. It is new, and no independent laboratory has tested it yet: keep the protections of macOS on.
 
 <p align="center"><img src="assets/demo.gif" width="800" alt="Ronde opens for the first time: four short steps, then a round. The lamp walks along a ring while nine checks finish, and the answer comes: nothing dangerous found on this Mac."></p>
 
@@ -70,7 +70,7 @@ On 24 December 2026, on one Mac (Apple M5 Pro, 15 cores, macOS 27.2.1), next to 
 Ronde reads with every core, ClamAV's command with one. The files are harmless, so this does not say how many real threats each one catches. Only independent laboratories can measure that, and none has tested Ronde.
 
 - **Quarantine:** a test virus was there 0.6 s after it arrived.
-- **Ransomware:** simulated, on 600 documents, 8 runs each. A script was paused after 5 to 23 documents, a fast program after 41 to 77. The safe copies gave all of them back.
+- **Ransomware:** simulated, on 600 documents, 8 runs each, on 25 December 2026 while about 1,570 programs were running. A script was paused after 5 to 9 documents, a fast program after 33 to 58. The safe copies gave all of them back.
 - **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The processes that read files took up to 400 MB each while they worked. Everything together stayed under 710 MB in normal use.
 
 ## What it cannot do
@@ -92,7 +92,7 @@ You need a Mac with an Apple chip and macOS 14 or later. The whole app has only 
 
 1. Download [the latest version](https://github.com/taha-mesbahi/ronde/releases/latest), open it, and drag Ronde to Applications.
 2. The first time, macOS says that it cannot check the app, because Apple charges for that check and I have not paid for it. Open *System Settings*, *Privacy & Security*, and choose *Open Anyway*. If you prefer not to, [build it yourself](#build-and-test).
-3. For many more malware descriptions, add ClamAV's free lists: `brew install clamav && freshclam`.
+3. For many more malware descriptions, add ClamAV's free lists with [Homebrew](https://brew.sh): `brew install clamav`. Ronde then gets them, and looks for new ones every four hours. If a connection filter asks about `freshclam`, ClamAV's updater, allow it.
 
 macOS may ask again for access to your folders after each new version, for the same reason as in step 2.
 
@@ -107,13 +107,14 @@ ronde round           # check this Mac and write a report
 ronde scan PATH       # look for malware in one file, folder or disk
 ronde watch [FOLDER]  # live watch in the terminal
 ronde import PATH     # add spyware lists: a .stix2 file or a folder of them
+ronde update          # get ClamAV's new malware lists now; the app does it by itself
 ronde accept          # trust the new programs and ports; never silences anything urgent
 ronde test-ai         # count how often your local AI can be fooled
 ronde sample          # a report with invented data
 ronde uninstall       # stop opening the app at login
 ```
 
-Spyware lists: download [mvt-indicators](https://github.com/mvt-project/mvt-indicators) and import its folder. Your own YARA rules go in `~/Library/Application Support/Ronde/rules/`, and lists of dangerous addresses, one per line, in `servers/` beside it. Ronde downloads nothing by itself.
+Spyware lists: download [mvt-indicators](https://github.com/mvt-project/mvt-indicators) and import its folder. Your own YARA rules go in `~/Library/Application Support/Ronde/rules/`, and lists of dangerous addresses, one per line, in `servers/` beside it. Ronde never downloads these by itself.
 
 If an AI runs on your Mac, on `127.0.0.1:8787` or at the address you give with `--ai`, it explains each finding. It can never remove an alert, and `ronde test-ai` measures how easily it is fooled.
 

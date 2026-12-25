@@ -9,7 +9,7 @@ use std::mem::MaybeUninit;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Clone, Debug)]
@@ -47,6 +47,15 @@ pub fn pids() -> Vec<i32> {
     pids.truncate(usize::try_from(found).unwrap_or(0));
     pids.retain(|pid| *pid > 0);
     pids
+}
+
+/// All that this program has written to files since it started. `None` for programs of another user.
+pub fn bytes_written(pid: i32) -> Option<u64> {
+    let mut usage = MaybeUninit::<libc::rusage_info_v4>::zeroed();
+    // SAFETY: `usage` has the size and the layout that this version of the question fills.
+    let answer = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) };
+    // SAFETY: made of plain numbers, all set to zero above and filled on success.
+    (answer == 0).then(|| unsafe { usage.assume_init() }.ri_logical_writes)
 }
 
 pub fn path_of(pid: i32) -> Option<PathBuf> {
@@ -317,22 +326,49 @@ impl Births {
     }
 }
 
-/// Closes this process in, for good: no network, no other program, no message to other programs,
-/// and no writing except in files starting with these paths.
+/// What no closed room allows: other programs, messages to them, the network, and writing.
+const CLOSED: &str = "(version 1)(allow default)(deny network*)(deny process-fork)(deny process-exec*)\
+                      (deny mach-lookup)(deny appleevent-send)(deny signal (target others))(deny file-write*)";
+
+/// A path as the sandbox reads it. It compares real paths, without links.
+fn quoted(path: &Path) -> Result<String, String> {
+    let path = path.to_str().ok_or("a path that is not text")?;
+    Ok(format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\"")))
+}
+
+/// Closes this process in, for good. It may only write in files starting with these paths.
 pub fn confine(writable: &[PathBuf]) -> Result<(), String> {
+    let mut profile = CLOSED.to_owned();
+    for path in writable {
+        let folder = path.parent().and_then(|folder| folder.canonicalize().ok()).ok_or("no folder")?;
+        let path = folder.join(path.file_name().ok_or("no name")?);
+        profile += &format!("(allow file-write* (prefix {}))", quoted(&path)?);
+    }
+    close_in(profile)
+}
+
+/// The same for ClamAV's updater, which this process is about to become. It may also ask for addresses,
+/// open encrypted connections, verify their certificates, and write in the folder of its lists.
+/// The files of the owner and other disks are out of its reach.
+pub fn confine_updater(program: &Path, lists: &Path) -> Result<(), String> {
+    let home = super::home().canonicalize().map_err(|error| error.to_string())?;
+    let (program, lists, home) = (quoted(program)?, quoted(lists)?, quoted(&home)?);
+    close_in(format!(
+        "{CLOSED}(allow process-exec* (literal {program}))(allow file-write* (subpath {lists}) (literal \"/dev/null\"))\
+         (deny file-read* (subpath {home}) (subpath \"/Users\") (subpath \"/Volumes\"))\
+         (allow network-bind (local udp \"*:*\"))(allow network-inbound (local udp \"*:*\"))\
+         (allow network-outbound (remote tcp \"*:443\") (remote udp \"*:53\") (remote udp \"localhost:*\")\
+          (literal \"/private/var/run/mDNSResponder\"))\
+         (allow mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.trustd.agent\")\
+          (global-name \"com.apple.system.opendirectoryd.libinfo\")\
+          (global-name \"com.apple.SystemConfiguration.DNSConfiguration\"))"
+    ))
+}
+
+fn close_in(profile: String) -> Result<(), String> {
     unsafe extern "C" {
         fn sandbox_init(profile: *const c_char, flags: u64, problem: *mut *mut c_char) -> c_int;
         fn sandbox_free_error(problem: *mut c_char);
-    }
-    let mut profile = "(version 1)(allow default)(deny network*)(deny process-fork)(deny process-exec*)\
-                       (deny mach-lookup)(deny appleevent-send)(deny signal (target others))(deny file-write*)"
-        .to_owned();
-    for path in writable {
-        // The sandbox compares real paths, without links.
-        let folder = path.parent().and_then(|folder| folder.canonicalize().ok()).ok_or("no folder")?;
-        let path = folder.join(path.file_name().ok_or("no name")?);
-        let path = path.to_str().ok_or("a path that is not text")?.replace('\\', "\\\\").replace('"', "\\\"");
-        profile += &format!("(allow file-write* (prefix \"{path}\"))");
     }
     let profile = CString::new(profile).map_err(|error| error.to_string())?;
     let mut problem = std::ptr::null_mut();
@@ -435,7 +471,7 @@ impl Run {
 }
 
 /// Bytes an ordinary program can still write on the disk that holds this folder.
-pub fn free_space(folder: &std::path::Path) -> Option<u64> {
+pub fn free_space(folder: &Path) -> Option<u64> {
     let folder = CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut info = MaybeUninit::<libc::statvfs>::zeroed();
     // SAFETY: `folder` ends with a zero byte, and `info` is valid for writes of its own size.

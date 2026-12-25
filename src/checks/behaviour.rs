@@ -180,8 +180,8 @@ impl Behaviour {
                 "macOS garde dans ce fichier quelles apps peuvent utiliser la caméra, le micro ou vos documents. Les logiciels malveillants le lisent ou le modifient pour se servir.",
             ),
             Behaviour::KnownServer => both(
-                "The address is on a list of servers used by attackers. The list came from you: Ronde downloads nothing.",
-                "L'adresse est sur une liste de serveurs utilisés par des attaquants. La liste vient de vous : Ronde ne télécharge rien.",
+                "The address is on a list of servers used by attackers. It is a list that you added yourself.",
+                "L'adresse est sur une liste de serveurs utilisés par des attaquants. C'est une liste que vous avez ajoutée vous-même.",
             ),
             Behaviour::DefenceOff => both(
                 "Malware weakens the Mac before going further. Some guides also ask for this to install an app: it is rarely a good idea.",

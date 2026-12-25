@@ -1,10 +1,13 @@
-v0.6.0
+v0.6.1
 
-**The first public version.** A free antivirus for the Mac that says in plain words what to do.
+**The malware lists of ClamAV now stay up to date by themselves.** In version 0.6.0, nothing renewed them.
 
-- Four questions, answered: are your files dangerous, is a program doing something it should not, is this Mac properly locked, is someone spying on you.
-- Between two rounds, the live watch puts known malware in quarantine and pauses ransomware, password thieves and hidden miners.
-- Four short steps welcome you the first time. Nothing starts before you say so.
+- Every four hours, Ronde lets ClamAV's own updater look for new lists, in a closed room: it cannot read your files or start another program. A switch in the settings turns this off.
+- With Homebrew, `brew install clamav` is now enough. The second command that the first version asked for fails on a new Mac.
+- Lists older than a week are reported, instead of going unnoticed.
+- Ransomware is paused much sooner when many programs are running. On a Mac with about 1,570 of them, a fast simulated attack damaged 33 to 58 documents out of 600, instead of about 450.
+
+If you have version 0.6.0, download this one: Ronde does not look for its own updates.
 
 Please read [what it cannot do](https://github.com/taha-mesbahi/ronde#what-it-cannot-do) before you rely on it. No independent laboratory has tested it, and no outside expert has reviewed the code.
 

@@ -1,6 +1,6 @@
 [package]
 name = "ronde"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.90"
 description = "A fast local security round for macOS. Engines find, rules decide, your own AI only explains."

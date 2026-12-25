@@ -21,7 +21,7 @@ impl Page<'_> {
                     ))
                 }
                 ul.promises {
-                    li { (icon("check")) (self.say("Nothing leaves your Mac.", "Rien ne quitte votre Mac.")) }
+                    li { (icon("check")) (self.say("Your files never leave your Mac.", "Vos fichiers ne quittent jamais votre Mac.")) }
                     li { (icon("check")) (self.say("Nothing is deleted without your agreement.", "Rien n'est supprimé sans votre accord.")) }
                     li { (icon("check")) (self.say("It is free, and its code is open to all.", "C'est gratuit, et son code est ouvert à tous.")) }
                 }

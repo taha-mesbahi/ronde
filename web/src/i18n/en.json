@@ -1,7 +1,7 @@
 {
   "name": "English",
   "title": "Ronde: free, open-source antivirus for Mac",
-  "description": "Ronde looks for viruses, ransomware, adware and spyware on your Mac, and says what to do in plain words. Free, open source, and nothing leaves your Mac.",
+  "description": "Ronde looks for viruses, ransomware, adware and spyware on your Mac, and says what to do in plain words. Free, open source, and your files never leave your Mac.",
   "skip": "Skip to content",
   "language": "Language",
   "nav": { "watch": "What it watches", "why": "Why", "measured": "Measured", "faq": "Questions", "download": "Download" },
@@ -72,7 +72,7 @@
     "longer": "Longer is better",
     "more": [
       "A test virus was in quarantine 0.6 second after it arrived.",
-      "Simulated ransomware was paused after 5 to 77 documents out of 600, and the safe copies gave all of them back."
+      "Simulated ransomware was paused after 5 to 58 documents out of 600, and the safe copies gave all of them back."
     ],
     "note": "24 December 2026, one Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 with the same day's lists. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
     "link": "Run the comparison yourself"
@@ -92,7 +92,7 @@
       { "q": "Does a Mac need an antivirus?", "a": "macOS has good protection of its own, and most people who stay up to date and use the App Store are fairly safe. But threats are growing: ESET counted 38% more malware detections on Macs in the first half of 2026 than in the six months before. A second pair of eyes helps most if you install apps from the web." },
       { "q": "Is Ronde better than XProtect, Apple's own antivirus?", "a": "They do different jobs, so keep both. XProtect checks an app the first time it opens and when it changes. Ronde uses the same Apple rules, reads files as they land, and watches what programs do. No independent laboratory has compared them." },
       { "q": "Is it really free?", "a": "Yes. There is no account, no paid version and no advertising. Ronde is free software under the GPL-3.0 licence: anyone may use it, study it, change it and share it." },
-      { "q": "What does Ronde send over the internet?", "a": "Nothing. The part that reads your files is not even allowed to use the network. The optional connection filter is LuLu, a separate program by Objective-See, which may look for its own updates." },
+      { "q": "What does Ronde send over the internet?", "a": "Nothing about you or your files: the part that reads them is not even allowed to use the network. If you add ClamAV, its own updater asks ClamAV's servers for new lists every four hours. They see your internet address and a random number that ClamAV gives each installation. A switch turns this off. The optional connection filter is LuLu, a separate program by Objective-See, which may look for its own updates." },
       { "q": "Why does macOS warn me the first time?", "a": "Apple checks apps for developers who pay for an account, and this project does not. After the warning, open System Settings, Privacy & Security, and choose Open Anyway. If you prefer, build Ronde yourself from its source code." },
       { "q": "Which Macs does it work on?", "a": "Macs with an Apple chip (M1 or later) and macOS 14 or later. The whole app has only been tried on macOS 27. Its automatic tests also pass on macOS 15 and 26. There is no version for Intel Macs. The app speaks English and French." },
       { "q": "Can it stop Pegasus or a zero-day attack?", "a": "No tool can promise that. Such spyware mostly targets phones, which Ronde does not check. It can look for known traces on your Mac with the public lists. Against this kind of threat, install updates quickly and turn on Apple's Lockdown Mode." },
@@ -105,7 +105,7 @@
     "steps": [
       { "h3": "Put Ronde in Applications", "p": "Open the file you downloaded and drag the app there." },
       { "h3": "Open it the first time", "p": "macOS warns you, because Apple has not checked the app. Choose Open Anyway in System Settings, Privacy & Security." },
-      { "h3": "Add ClamAV's lists, if you like", "p": "Free, and with them Ronde knows more than 540,000 threats. In the Terminal:" }
+      { "h3": "Add ClamAV's lists, if you like", "p": "Free, and with them Ronde knows more than 540,000 threats. It then keeps them up to date by itself. In the Terminal, with Homebrew:" }
     ]
   },
   "footer": { "by": "Made by", "name": "Ronde is French for a watchman's round. Independent project, not connected with Apple, ClamAV or Objective-See.", "security": "Security" },

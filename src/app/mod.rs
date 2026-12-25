@@ -11,6 +11,7 @@ use crate::checks::{self, Manner, Noticed};
 use crate::filter::{self, Filter};
 use crate::incident;
 use crate::install;
+use crate::lists;
 use crate::mac::{self, notification};
 use crate::page::about::LINKS;
 use crate::page::desk::{Desk, Switches, Watch};
@@ -25,7 +26,7 @@ use crate::watch::{self, Message};
 use menu::{Mood, Tray};
 use serde::Deserialize;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -48,6 +49,7 @@ pub enum Event {
     Watch(Message),
     WatchEnded(Result<(), String>),
     CheckDone(&'static str),
+    ListsLooked,
     RoundDone(Result<Box<Round>, String>),
     Menu(String),
     Page(String),
@@ -88,12 +90,19 @@ struct Watching {
     refused: Vec<PathBuf>,
 }
 
+/// Looks for new malware lists several times a day, while its owner agrees.
+struct Keeper {
+    is_wanted: Arc<AtomicBool>,
+    thread: thread::Thread,
+}
+
 struct App {
     store: Arc<Store>,
     proxy: EventLoopProxy<Event>,
     settings: Settings,
     at_login: bool,
     watching: Option<Watching>,
+    keeper: Option<Keeper>,
     /// Start again as soon as the present watch has ended, with the new choices.
     restart: bool,
     round: Round,
@@ -141,6 +150,7 @@ pub fn run(store: Store, at_login: bool) -> Result<(), String> {
         proxy,
         at_login,
         watching: None,
+        keeper: None,
         restart: false,
         round: Round::empty(mac::system_name()),
         edition: 0,
@@ -253,9 +263,24 @@ impl App {
         if let Some(opened) = self.on_notification.take() {
             notification::prepare(opened);
         }
+        self.keep_lists_fresh();
         if self.settings.watch && self.watching.is_none() {
             self.start_watch();
         }
+    }
+
+    fn keep_lists_fresh(&mut self) {
+        if let Some(keeper) = &self.keeper {
+            keeper.is_wanted.store(self.settings.lists, Ordering::Relaxed);
+            return keeper.thread.unpark();
+        }
+        let is_wanted = Arc::new(AtomicBool::new(self.settings.lists));
+        let (store, choice, proxy) = (Arc::clone(&self.store), Arc::clone(&is_wanted), self.proxy.clone());
+        let looking = thread::spawn(move || {
+            // Fails only when the app is closing.
+            lists::keep_fresh(&store, &choice, &|| drop(proxy.send_event(Event::ListsLooked)));
+        });
+        self.keeper = Some(Keeper { is_wanted, thread: looking.thread().clone() });
     }
 
     /// The first opening: nothing runs until the welcome ends.
@@ -303,6 +328,7 @@ impl App {
                 }
                 self.changed();
             }
+            Event::ListsLooked => self.refresh(),
             Event::Menu(id) => self.choose(&id, target),
             Event::Page(order) => self.obey(&order),
             Event::Decided(decision) => self.decide(decision),
@@ -505,7 +531,9 @@ impl App {
                 pause: self.settings.pause,
                 isolate: self.settings.isolate,
                 copies: self.settings.copies,
+                lists: self.settings.lists,
             },
+            lists: lists::is_possible().then(|| self.store.list_update().unwrap_or_default()),
             filter: filter::state(),
             is_new: self.welcome.is_some(),
             is_in_place: install::is_in_place(),
@@ -814,6 +842,12 @@ impl App {
                 if let Err(problem) = result {
                     self.complain(&problem);
                 }
+                return self.update();
+            }
+            "lists" => {
+                self.settings.lists = on;
+                self.save_settings();
+                self.keep_lists_fresh();
                 return self.update();
             }
             "pause" => self.settings.pause = on,

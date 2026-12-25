@@ -12,7 +12,7 @@ use crate::scanner::{Request, Scanner};
 use crate::share::Share;
 use crate::store::{Store, Unread, open_untrusted};
 use crate::text::both;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -31,6 +31,8 @@ const APPLE_RULES: [&str; 2] = [
     "/private/var/protected/xprotect/XProtect.bundle/Contents",
     "/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents",
 ];
+/// In days. Older lists are reported.
+const OLDEST_LISTS: usize = 7;
 const LARGEST_FILE: u64 = 128 * 1024 * 1024;
 /// Larger files share the place of the largest one: many cores never hold many large files.
 const SMALL_FILE: u64 = 4 * 1024 * 1024;
@@ -46,6 +48,8 @@ pub struct Detector {
     pub signatures: usize,
     pub version: String,
     pub date: Option<Timestamp>,
+    /// When ClamAV published its newest list.
+    pub lists_date: Option<Timestamp>,
     /// Extra rule files that could not be used.
     pub rejected: Vec<String>,
     /// Changes as soon as one rule changes.
@@ -149,13 +153,15 @@ impl Detector {
             fingerprint.update(lists.digest());
         }
         let date = fs::metadata(folder.join("XProtect.yara")).and_then(|info| info.modified()).ok();
+        let lists_date = lists.as_ref().and_then(|lists| lists.date);
         let rules = compiler.build();
         Ok(Detector {
             signatures: rules.iter().len() + lists.as_ref().map_or(0, ClamLists::count),
             rules,
             lists,
             version: version.to_string(),
-            date: date.and_then(|date| Timestamp::try_from(date).ok()),
+            date: date.and_then(|date| Timestamp::try_from(date).ok()).max(lists_date),
+            lists_date,
             rejected,
             fingerprint: fingerprint.finalize().into(),
         })
@@ -399,10 +405,13 @@ pub fn check(scene: &Scene) -> Report {
     } else {
         joined(read, ", ", counted(skipped, ("skipped", "skipped"), ("ignoré", "ignorés")))
     };
+    let threats = to_report(answer.threats, scene.store);
+    let mut findings: Vec<Finding> = threats.iter().map(|found| finding(found, &scene.home)).collect();
+    findings.extend(rules.lists_date.and_then(|date| old_lists(Timestamp::now().duration_since(date), scene.store)));
     Report {
         engine: rules.sources,
         looked,
-        findings: to_report(answer.threats, scene.store).iter().map(|found| finding(found, &scene.home)).collect(),
+        findings,
         rules_date: rules.date,
         missed: missed(&answer.refused, &rules.rejected, &scene.home),
         ..Report::default()
@@ -496,9 +505,54 @@ pub fn finding(found: &Match, home: &Path) -> Finding {
     }
 }
 
+/// ClamAV publishes new descriptions almost every day.
+fn old_lists(age: SignedDuration, store: &Store) -> Option<Finding> {
+    let days = usize::try_from(age.as_hours() / 24).ok().filter(|days| *days > OLDEST_LISTS)?;
+    let problem = store.list_update().unwrap_or_default().problem;
+    Some(Finding {
+        severity: Severity::Review,
+        area: Area::Files,
+        check: NAME,
+        title: both("ClamAV's malware lists are old", "Les listes de ClamAV sont anciennes"),
+        summary: joined(both("", "Elles ont "), "", counted(days, ("day old", "days old"), ("jour", "jours"))),
+        meaning: both(
+            "Ronde still works, but it does not know the malware discovered since then.",
+            "Ronde fonctionne toujours, mais elle ne connaît pas les logiciels malveillants découverts depuis.",
+        ),
+        steps: vec![
+            both(
+                "Open the settings of Ronde and check that ClamAV's lists are kept up to date.",
+                "Ouvrez les réglages de Ronde et vérifiez que les listes de ClamAV sont tenues à jour.",
+            ),
+            both(
+                "If they are, connect this Mac to the internet, then wait half an hour.",
+                "Si c'est le cas, connectez ce Mac à internet, puis attendez une demi-heure.",
+            ),
+            both(
+                "If nothing changes, update ClamAV in the Terminal: brew upgrade clamav",
+                "Si rien ne change, mettez ClamAV à jour dans le Terminal : brew upgrade clamav",
+            ),
+        ],
+        evidence: problem.iter().map(|problem| evidence("Last try", "Dernier essai", problem)).collect(),
+        links: Vec::new(),
+        ai: AiAnswer::None,
+        actions: Vec::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_lists_are_reported() {
+        let folder = std::env::temp_dir().join(format!("ronde-old-{}", std::process::id()));
+        let store = Store::open(folder.clone()).unwrap();
+        let after = |days: i64| old_lists(SignedDuration::from_hours(24 * days), &store);
+        assert!(after(-3).is_none() && after(0).is_none() && after(7).is_none());
+        assert_eq!(after(8).unwrap().summary, both("8 days old", "Elles ont 8 jours"));
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_mac_without_apples_newest_rules_is_still_protected() {

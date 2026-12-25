@@ -132,7 +132,7 @@ static ENGLISH: Words = Words {
     stop_running: "Looking…",
     finished: "Looked",
     never_title: "Ready for a round",
-    never: "Ronde looks at files, programs, settings and traces of spyware. It takes a few seconds, and nothing leaves this Mac.",
+    never: "Ronde looks at files, programs, settings and traces of spyware. It takes a few seconds, and your files never leave this Mac.",
     areas: ["Files", "Programs", "Mac settings", "Spyware"],
     questions: [
         "Is one of your files dangerous?",
@@ -236,7 +236,7 @@ static FRENCH: Words = Words {
     stop_running: "En cours…",
     finished: "Regardé",
     never_title: "Prêt pour une ronde",
-    never: "Ronde regarde les fichiers, les programmes, les réglages et les traces d'espions. Cela prend quelques secondes, et rien ne quitte ce Mac.",
+    never: "Ronde regarde les fichiers, les programmes, les réglages et les traces d'espions. Cela prend quelques secondes, et vos fichiers ne quittent jamais ce Mac.",
     areas: ["Fichiers", "Programmes", "Réglages du Mac", "Logiciels espions"],
     questions: [
         "Un de vos fichiers est-il dangereux\u{A0}?",

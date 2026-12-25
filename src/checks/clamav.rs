@@ -16,11 +16,13 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
-const FOLDERS: [&str; 2] = ["/opt/homebrew/var/lib/clamav", "/usr/local/var/lib/clamav"];
+/// Where Homebrew puts ClamAV, and its lists in there.
+pub const HOMES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
+pub const LISTS_IN: &str = "var/lib/clamav";
 const LISTS: [&str; 4] = ["main.cvd", "main.cld", "daily.cvd", "daily.cld"];
 pub const CACHE: &str = "clamav-lists";
 /// A ClamAV list starts with a text header of this size, then a tar, compressed or not.
-const HEADER: i64 = 512;
+const HEADER: usize = 512;
 const LARGEST_LIST: u64 = 2 * 1024 * 1024 * 1024;
 
 /// One fingerprint: size of the file (8), kind of hash (1), hash (32), place of the name (4).
@@ -41,12 +43,13 @@ pub struct ClamLists {
     names: Vec<u8>,
     /// Mac patterns, as YARA source.
     pub rules: String,
+    /// When ClamAV published the newest one.
     pub date: Option<Timestamp>,
 }
 
 /// The lists that are on this Mac.
 pub fn list_files() -> Vec<PathBuf> {
-    let places = FOLDERS.iter().flat_map(|folder| LISTS.map(|name| Path::new(folder).join(name)));
+    let places = HOMES.iter().flat_map(|home| LISTS.map(|name| Path::new(home).join(LISTS_IN).join(name)));
     places.filter(|path| path.is_file()).collect()
 }
 
@@ -58,14 +61,10 @@ impl ClamLists {
             return None;
         }
         let mut identity = Sha256::new_with_prefix(env!("CARGO_PKG_VERSION"));
-        let mut newest = None;
         for file in &files {
-            let info = file.metadata().ok()?;
-            identity.update(super::clean::key(&info));
-            newest = newest.max(info.modified().ok());
+            identity.update(super::clean::key(&file.metadata().ok()?));
         }
         let identity: [u8; 32] = identity.finalize().into();
-        let date = newest.and_then(|date| Timestamp::try_from(date).ok());
         let saved = File::open(store.path(CACHE)).ok().and_then(|file| ClamLists::unpack(file, &identity));
         let mut lists = saved.unwrap_or_else(|| {
             let lists = ClamLists::build(&files);
@@ -73,7 +72,7 @@ impl ClamLists {
             let _ = write_private(&store.path(CACHE), &lists.pack(&identity));
             lists
         });
-        lists.date = date;
+        lists.date = files.iter().filter_map(|file| published(file)).max();
         Some(lists)
     }
 
@@ -162,9 +161,17 @@ fn hash_of(kind: u8, content: &[u8]) -> [u8; 32] {
     out
 }
 
+/// A list starts with `ClamAV-VDB:24 Dec 2026 06-26 +0000:28221:…`.
+fn published(file: &Path) -> Option<Timestamp> {
+    let mut header = [0; HEADER];
+    File::open(file).ok()?.read_exact(&mut header).ok()?;
+    let date = std::str::from_utf8(&header).ok()?.strip_prefix("ClamAV-VDB:")?.split(':').next()?;
+    Timestamp::strptime("%d %b %Y %H-%M %z", date).ok()
+}
+
 fn unpack_list(file: &Path) -> Option<Vec<u8>> {
     let mut body = BufReader::new(File::open(file).ok()?);
-    body.seek_relative(HEADER).ok()?;
+    body.seek_relative(HEADER as i64).ok()?;
     let mut out = Vec::new();
     if body.fill_buf().ok()?.starts_with(b"\x1f\x8b") {
         GzDecoder::new(body).take(LARGEST_LIST).read_to_end(&mut out).ok()?;
@@ -485,6 +492,33 @@ mod tests {
             let read = condition(unsupported, &["*", "4"]);
             assert!(read.is_none() || unsupported == "0&", "{unsupported}: {read:?}");
         }
+    }
+
+    /// ClamAV's updater patches a list in place: it is no longer compressed, and its name ends in `.cld`.
+    #[test]
+    fn reads_a_list_in_both_of_its_forms() {
+        let mut header = b"ClamAV-VDB:24 Dec 2026 06-26 +0000:28221:1:90:x:y:z:1798093560".to_vec();
+        header.resize(HEADER, b' ');
+        let mut tar = vec![0; 512];
+        tar[..5].copy_from_slice(b"x.hdb");
+        tar[124..135].copy_from_slice(b"00000000005");
+        tar[156] = b'0';
+        tar.extend_from_slice(b"hello");
+        tar.resize(2048, 0);
+        let mut zipped = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut zipped, &tar).unwrap();
+        let folder = std::env::temp_dir().join(format!("ronde-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, body) in [("daily.cvd", zipped.finish().unwrap()), ("daily.cld", tar)] {
+            let file = folder.join(name);
+            std::fs::write(&file, [header.as_slice(), &body].concat()).unwrap();
+            assert_eq!(published(&file).unwrap().to_string(), "2026-12-24T06:26:00Z");
+            let content = unpack_list(&file).unwrap();
+            assert_eq!(tar_members(&content).collect::<Vec<_>>(), [("x.hdb", b"hello".as_slice())], "{name}");
+        }
+        std::fs::write(folder.join("empty"), b"").unwrap();
+        assert!(published(&folder.join("empty")).is_none());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -2,6 +2,7 @@
 use base64::Engine;
 use ronde::filter::Filter;
 use ronde::incident::{Culprit, Incident, Kind};
+use ronde::lists::Update;
 use ronde::page;
 use ronde::page::desk::{Contact, Desk, Switches, Trust, Watch};
 use ronde::round::{AiAnswer, AiTest, Area, Assessment, Evidence, Finding, Round, Severity, Status, Trick, Verdict};
@@ -104,7 +105,8 @@ fn hostile_desk(text: &str) -> Desk {
         contacts: vec![contact("a", false), contact("b", true)],
         isolated: serde_json::from_value(isolated).unwrap(),
         journal: vec![Incident::new(Kind::Malware(text.to_owned()), vec![culprit], vec![text.to_owned()])],
-        switches: Switches { watch: true, login: true, pause: true, isolate: true, copies: true },
+        switches: Switches { watch: true, login: true, pause: true, isolate: true, copies: true, lists: true },
+        lists: Some(Update { problem: Some(text.to_owned()), ..Update::default() }),
         filter: Filter::Off,
         is_new: true,
         is_in_place: false,

@@ -21,6 +21,8 @@ const WINDOW: Duration = Duration::from_secs(10);
 const ATTACK: u64 = 600;
 /// How long Ronde looks for the program once the attack is certain.
 const SEARCH: Duration = Duration::from_millis(1500);
+/// How long only the programs that write are asked. Some write in ways that macOS does not count.
+const QUICK_SEARCH: Duration = Duration::from_millis(100);
 /// Events of files damaged just before the pause still arrive during this time.
 const LAST_EVENTS: Duration = Duration::from_millis(500);
 /// An attack Ronde could not stop is announced again after this time, not at every file.
@@ -179,41 +181,60 @@ impl Guard {
 #[derive(Default)]
 struct Suspects {
     seen: HashMap<Run, HashSet<PathBuf>>,
-    /// Programs that were already running at the last look.
-    known: HashSet<i32>,
-    last_full_look: Option<Instant>,
+    /// Every program at the last look, and what it had written so far. `None` when macOS does not say.
+    written: HashMap<i32, Option<u64>>,
+    last_count: Option<Instant>,
 }
 
 impl Suspects {
-    /// Between two looks at every program, so that Ronde does not slow the Mac down.
-    const PAUSE: Duration = Duration::from_millis(20);
+    /// Between two looks at what each program has written.
+    const PAUSE: Duration = Duration::from_millis(5);
 
-    /// New programs are looked at each time: a tool called by a script ends within milliseconds.
-    /// The others only from time to time.
-    fn look(&mut self, folders: &HashSet<PathBuf>) {
+    /// Asking every program which files it holds open takes a fifth of a second when many of them run,
+    /// and ransomware goes through hundreds of documents meanwhile. macOS also counts what each program
+    /// writes: only those whose count went up are asked, unless `everyone` is.
+    fn look(&mut self, folders: &HashSet<PathBuf>, everyone: bool) {
         let pids = mac::pids();
-        let is_full = self.last_full_look.is_none_or(|last| last.elapsed() >= Self::PAUSE);
-        let in_reach = |file: &PathBuf| file.parent().is_some_and(|folder| folders.contains(folder));
-        let examine = |pid: i32| {
-            // First, because the program may end at any moment.
-            let run = Run::of(pid)?;
-            // What a program was asked to do does not change: read once.
-            let named = if self.known.contains(&pid) { Vec::new() } else { mac::files_named(pid) };
-            let files: HashSet<PathBuf> =
-                named.into_iter().chain(mac::files_being_written(pid)).filter(in_reach).collect();
-            (!files.is_empty()).then_some((run, files))
-        };
-        let new: Vec<i32> = pids.iter().copied().filter(|pid| !self.known.contains(pid)).collect();
-        let found: Vec<(Run, HashSet<PathBuf>)> = if is_full {
-            // The newest have the highest numbers, and are the most likely to end soon.
-            pids.par_iter().copied().rev().filter_map(examine).collect()
+        let is_first = self.written.is_empty();
+        // First of all the new ones: a tool called by a script ends within milliseconds. What it was asked
+        // to do does not change, so it is read once.
+        let new: Vec<i32> = pids.iter().copied().filter(|pid| !self.written.contains_key(pid)).collect();
+        if is_first {
+            let named = |pid: i32| Self::at_work(pid, folders, mac::files_named);
+            self.remember(new.par_iter().copied().filter_map(named).collect());
         } else {
-            new.into_iter().filter_map(examine).collect()
-        };
-        if is_full {
-            self.last_full_look = Some(Instant::now());
+            let all = |pid: i32| [mac::files_being_written(pid), mac::files_named(pid)].concat();
+            self.remember(new.iter().copied().filter_map(|pid| Self::at_work(pid, folders, all)).collect());
         }
-        self.known = pids.into_iter().collect();
+        if !everyone && self.last_count.is_some_and(|last| last.elapsed() < Self::PAUSE) {
+            // Their first count comes later: until then, whatever they write is news.
+            self.written.extend(new.into_iter().map(|pid| (pid, Some(0))));
+            return;
+        }
+        let written: HashMap<i32, Option<u64>> = pids.into_iter().map(|pid| (pid, mac::bytes_written(pid))).collect();
+        let has_written = |pid: &i32| self.written.get(pid).is_some_and(|before| written[pid] > *before);
+        let writers: Vec<i32> = written.keys().copied().filter(|pid| everyone || has_written(pid)).collect();
+        let open = |pid: i32| Self::at_work(pid, folders, mac::files_being_written);
+        let found = writers.into_par_iter().filter_map(open).collect();
+        self.remember(found);
+        self.written = written;
+        self.last_count = Some(Instant::now());
+    }
+
+    /// This program with the files it works on, when some are in these folders.
+    fn at_work(
+        pid: i32,
+        folders: &HashSet<PathBuf>,
+        files: impl Fn(i32) -> Vec<PathBuf>,
+    ) -> Option<(Run, HashSet<PathBuf>)> {
+        // First, because the program may end at any moment.
+        let run = Run::of(pid)?;
+        let in_reach = |file: &PathBuf| file.parent().is_some_and(|folder| folders.contains(folder));
+        let files: HashSet<PathBuf> = files(pid).into_iter().filter(in_reach).collect();
+        (!files.is_empty()).then_some((run, files))
+    }
+
+    fn remember(&mut self, found: Vec<(Run, HashSet<PathBuf>)>) {
         for (run, files) in found {
             self.seen.entry(run).or_default().extend(files);
         }
@@ -256,14 +277,14 @@ pub fn protect(
                 continue;
             }
             // From the first damaged document, before being sure: the program may be quick.
-            Sign::Damage => suspects.look(&guard.folders()),
+            Sign::Damage => suspects.look(&guard.folders(), false),
         }
         if !guard.is_attack() {
             continue;
         }
-        let deadline = Instant::now() + SEARCH;
-        while suspects.culprits().is_empty() && Instant::now() < deadline {
-            suspects.look(&guard.folders());
+        let start = Instant::now();
+        while suspects.culprits().is_empty() && start.elapsed() < SEARCH {
+            suspects.look(&guard.folders(), start.elapsed() > QUICK_SEARCH);
             drain(events, &mut guard, Duration::from_micros(200));
         }
         let mut runs = suspects.culprits();

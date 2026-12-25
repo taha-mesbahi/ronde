@@ -7,6 +7,7 @@ use super::{Page, icon, outside, tile};
 use crate::checks::shown;
 use crate::filter::Filter;
 use crate::incident::Incident;
+use crate::lists::Update;
 use crate::quarantine::Isolated;
 use crate::round::{Action, Finding, Pane};
 use crate::text::{Both, both};
@@ -55,6 +56,7 @@ pub struct Switches {
     pub pause: bool,
     pub isolate: bool,
     pub copies: bool,
+    pub lists: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +72,8 @@ pub struct Desk {
     pub isolated: Vec<Isolated>,
     pub journal: Vec<Incident>,
     pub switches: Switches,
+    /// The last search for new malware lists. `None` without ClamAV.
+    pub lists: Option<Update>,
     pub filter: Filter,
     /// The first opening: the welcome is shown, and nothing runs until it ends.
     pub is_new: bool,
@@ -483,6 +487,19 @@ impl<'a> Page<'a> {
                 }
             }
             section.block {
+                h2 { (self.say("Malware lists", "Listes de menaces")) }
+                ul.group {
+                    li.row {
+                        (tile("engines"))
+                        span.row-text {
+                            strong { (self.say("Apple's rules", "Les règles d'Apple")) }
+                            span { (self.say("macOS updates them by itself, unless its security updates are turned off.", "macOS les met à jour tout seul, sauf si ses mises à jour de sécurité sont coupées.")) }
+                        }
+                    }
+                    (self.clamav(desk))
+                }
+            }
+            section.block {
                 h2 { (self.say("On this Mac", "Sur ce Mac")) }
                 ul.group {
                     (row("login", "login", self.say("Open with your Mac", "Ouvrir avec votre Mac"),
@@ -496,6 +513,60 @@ impl<'a> Page<'a> {
                         button.button type="button" data-do="pane" data-id="access" { (self.say("Open…", "Ouvrir…")) }
                     }
                 }
+            }
+        }
+    }
+
+    /// Are ClamAV's lists here, and are they the newest ones?
+    fn clamav(self, desk: &Desk) -> Html {
+        let title = self.say("Keep ClamAV's lists up to date", "Tenir à jour les listes de ClamAV");
+        let Some(update) = &desk.lists else {
+            return html! {
+                li.row {
+                    (tile("search"))
+                    span.row-text {
+                        strong { (self.say("Add ClamAV's free lists", "Ajouter les listes gratuites de ClamAV")) }
+                        span {
+                            (self.say(
+                                "Hundreds of thousands more malware descriptions. With Homebrew, type this in the Terminal, and Ronde does the rest: ",
+                                "Des centaines de milliers de menaces connues en plus. Avec Homebrew, tapez ceci dans le Terminal, et Ronde fait le reste\u{A0}: ",
+                            ))
+                            code { "brew install clamav" }
+                        }
+                    }
+                }
+            };
+        };
+        let last = update.done.map(|done| self.ago(done));
+        let state = match (desk.switches.lists, &update.problem, last) {
+            (false, ..) => self
+                .say("Ronde no longer looks for new lists.", "Ronde ne cherche plus de nouvelles listes.")
+                .to_owned(),
+            (_, Some(_), _) => self
+                .say(
+                    "The last try failed. Ronde tries again every half hour.",
+                    "Le dernier essai a échoué. Ronde réessaie toutes les demi-heures.",
+                )
+                .to_owned(),
+            (_, None, Some(last)) => both(format!("Up to date, checked {last}."), format!("À jour, vérifié {last}."))
+                .get(self.lang())
+                .to_owned(),
+            (_, None, None) => {
+                self.say("The first search is about to start.", "La première recherche va commencer.").to_owned()
+            }
+        };
+        html! {
+            li.row {
+                (tile("search"))
+                span.row-text {
+                    strong { (title) }
+                    span {
+                        (self.say("Every four hours, ClamAV's own updater asks its servers. ", "Toutes les quatre heures, l'outil de ClamAV interroge ses serveurs. "))
+                        (state)
+                    }
+                    @if let (true, Some(problem)) = (desk.switches.lists, &update.problem) { span { code { (outside(problem)) } } }
+                }
+                (self.switch_button("lists", title, desk.switches.lists))
             }
         }
     }

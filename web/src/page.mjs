@@ -110,7 +110,7 @@ ${top({ code, t, all, base, icons })}
 
 <section class="get" id="get">
   <div class="text"><h2>${esc(t.get.h2)}</h2><p>${esc(fill(t.get.p, { version }))}</p><p class="acts"><a class="button" href="${RELEASE}">${esc(t.hero.cta)}</a></p></div>
-  <ol>${t.get.steps.map((step, i) => `<li><div><h3>${esc(step.h3)}</h3><p>${esc(step.p)}</p>${i === 2 ? '<pre dir="ltr">brew install clamav &amp;&amp; freshclam</pre>' : ""}</div></li>`).join("")}</ol>
+  <ol>${t.get.steps.map((step, i) => `<li><div><h3>${esc(step.h3)}</h3><p>${esc(step.p)}</p>${i === 2 ? '<pre dir="ltr">brew install clamav</pre>' : ""}</div></li>`).join("")}</ol>
 </section>
 </div>
 </main>
