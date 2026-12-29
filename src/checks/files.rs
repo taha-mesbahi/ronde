@@ -11,7 +11,7 @@ use crate::quarantine;
 use crate::round::{Action, AiAnswer, Area, Finding, Severity};
 use crate::scanner::{Request, Scanner};
 use crate::share::Share;
-use crate::store::{Store, Unread, open_untrusted};
+use crate::store::{Store, Unread, is_only_online, open_untrusted};
 use crate::text::both;
 use jiff::{SignedDuration, Timestamp};
 use rayon::prelude::*;
@@ -330,6 +330,10 @@ pub fn walk(folder: &Path) -> Walk {
 /// The same, entering only the folders `enter` accepts.
 pub fn walk_where(folder: &Path, enter: &(impl Fn(&Path) -> bool + Sync)) -> Walk {
     let mut found = Walk::default();
+    // Listing a folder that is only in the cloud would fetch it.
+    if is_only_online(folder) {
+        return found;
+    }
     let entries = match folder.read_dir() {
         Ok(entries) => entries,
         Err(error) => {

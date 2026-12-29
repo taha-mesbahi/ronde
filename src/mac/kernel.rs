@@ -93,9 +93,17 @@ mod file_layout {
     pub const FOR_WRITING: u32 = 2;
 }
 
+/// Layout of `struct pipe_fdinfo`, measured the same way.
+mod pipe_layout {
+    pub const SIZE: usize = 184;
+    pub const THIS_END: usize = 160;
+    pub const OTHER_END: usize = 168;
+}
+
 const LIST_DESCRIPTORS: c_int = 1;
 const FILE_INFO: c_int = 2;
 const SOCKET_INFO: c_int = 3;
+const PIPE_INFO: c_int = 6;
 const DESCRIPTOR_SIZE: usize = 8;
 const TYPE_FILE: u32 = 1;
 const TYPE_SOCKET: u32 = 2;
@@ -145,6 +153,22 @@ fn files_with(pid: i32, wanted: u32) -> Vec<PathBuf> {
             (flags & wanted == wanted && !path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(path)))
         })
         .collect()
+}
+
+/// The pipes a program reads by default and writes to by default. The number is the same on both sides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ends {
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+}
+
+/// Empty for a program that uses no pipe, or that ended.
+pub fn pipe_ends(pid: i32) -> Ends {
+    let pipe = |descriptor: c_int, at: usize| {
+        let info = descriptor_info::<{ pipe_layout::SIZE }>(pid, descriptor, PIPE_INFO)?;
+        read(&info, at).map(u64::from_ne_bytes).filter(|number| *number != 0)
+    };
+    Ends { input: pipe(0, pipe_layout::THIS_END), output: pipe(1, pipe_layout::OTHER_END) }
 }
 
 /// Files named on the command line of this program, as full paths. A tool called by a script lives a
@@ -537,6 +561,13 @@ pub fn make_pipe(path: &Path) -> io::Result<()> {
     if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// The Finder no longer shows this file. Programs still see it.
+pub fn hide(path: &Path) -> io::Result<()> {
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` ends with a zero byte.
+    if unsafe { libc::chflags(path.as_ptr(), libc::UF_HIDDEN) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
 /// A note macOS or a program attached to a file. Hostile content. `None` when there is none, or a very long one.
 pub fn attribute(path: &Path, name: &CStr) -> Option<Vec<u8>> {
     const LARGEST: usize = 64 * 1024;
@@ -562,6 +593,22 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     // SAFETY: the call succeeded, so the structure of plain numbers is filled.
     let info = unsafe { info.assume_init() };
     u64::from(info.f_bavail).checked_mul(info.f_frsize)
+}
+
+/// True for a disk of this Mac that is opened at this very place, and that programs may write to.
+pub fn is_writable_disk(place: &Path) -> bool {
+    let Ok(name) = CString::new(place.as_os_str().as_bytes()) else { return false };
+    let mut info = MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: `name` ends with a zero byte, and `info` is valid for writes of its own size.
+    if unsafe { libc::statfs(name.as_ptr(), info.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: the call succeeded, so the structure of plain numbers is filled.
+    let info = unsafe { info.assume_init() };
+    let has = |flag: c_int| info.f_flags & flag.cast_unsigned() != 0;
+    // SAFETY: the kernel ends this name with a zero byte, inside its array.
+    let opened_at = unsafe { CStr::from_ptr(info.f_mntonname.as_ptr()) };
+    opened_at == name.as_c_str() && has(libc::MNT_LOCAL) && !has(libc::MNT_RDONLY) && !has(libc::MNT_DONTBROWSE)
 }
 
 fn read<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {

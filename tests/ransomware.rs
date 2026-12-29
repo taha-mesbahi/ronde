@@ -73,6 +73,98 @@ fn pauses_a_fast_program() {
     attack("fast", "/usr/bin/perl", &["-e", FAST_PROGRAM], false);
 }
 
+/// Encrypts one document per second, only four in all, and leaves the start of each as it was.
+const SLOW_AND_DISCREET: &str = r#"
+srand(7);
+for my $file (sort glob("'$ARGV[0]'/*.*")) {
+  open(my $out, '+<', $file) or next;
+  select(undef, undef, undef, 0.4);
+  seek($out, 1024, 0);
+  print $out pack('C*', map { int(rand(256)) } 1..3000);
+  close($out);
+  select(undef, undef, undef, 0.6);
+}
+sleep 60;"#;
+
+#[test]
+fn a_lookout_betrays_a_slow_program() {
+    let home = Home::new("slow");
+    let documents = home.0.join("Documents");
+    let watch = Running::start(&mut home.ronde(&["watch", &home.path("Documents"), "--quiet"]));
+    watch.wait_for("Up to date");
+    let lookouts = ["Ronde lookout.txt", "Ronde lookout.doc"].map(|name| documents.join(name));
+    assert!(lookouts.iter().all(|lookout| lookout.is_file()), "no lookout");
+    // Too few for the usual rule, which waits for five.
+    for name in ["Album.txt", "Zoo.txt"] {
+        fs::write(documents.join(name), text(1)).unwrap();
+    }
+    let attacker = Running::start(Command::new("/usr/bin/perl").args(["-e", SLOW_AND_DISCREET]).arg(&documents));
+    println!("slow: {}", watch.wait_for("Ransomware was paused"));
+    assert_eq!(state(attacker.0.id()).chars().next(), Some('T'), "not paused");
+    drop(attacker);
+    drop(watch);
+    // A new start makes the lookouts whole again, a proper end takes them away.
+    let mut watch = Running::start(&mut home.ronde(&["watch", &home.path("Documents"), "--quiet"]));
+    watch.wait_for("Up to date");
+    assert!(lookouts.iter().all(|lookout| fs::read_to_string(lookout).is_ok()), "still damaged");
+    Command::new("/bin/kill").args(["-TERM", &watch.0.id().to_string()]).status().unwrap();
+    watch.0.wait().unwrap();
+    assert!(lookouts.iter().all(|lookout| !lookout.exists()), "lookouts left behind");
+    assert!(documents.join("Album.txt").exists());
+}
+
+/// A disk that only exists in memory, and leaves with the test.
+struct Disk(String);
+
+impl Disk {
+    fn plug(name: &str) -> Disk {
+        let run = |program: &str, args: &[&str]| {
+            let answer = Command::new(program).args(args).output().unwrap();
+            assert!(answer.status.success(), "{answer:?}");
+            String::from_utf8_lossy(&answer.stdout).trim().to_owned()
+        };
+        let disk = Disk(run("/usr/bin/hdiutil", &["attach", "-nomount", "ram://131072"]));
+        run("/usr/sbin/diskutil", &["erasevolume", "HFS+", name, &disk.0]);
+        disk
+    }
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        let _ = Command::new("/usr/bin/hdiutil").args(["detach", "-force", &self.0]).output();
+    }
+}
+
+#[test]
+fn follows_disks_and_cloud_folders() {
+    let home = Home::new("disk");
+    let cloud = home.0.join("Library/CloudStorage/Invented");
+    fs::create_dir_all(&cloud).unwrap();
+    // Everything, as the app does. Nothing of this Mac may be moved by a test.
+    let watch = Running::start(&mut home.ronde(&["watch", "--quiet", "--no-quarantine"]));
+    watch.wait_for("Watching");
+    let name = format!("ronde-test-{}", std::process::id());
+    let disk = Disk::plug(&name);
+    let volume = std::path::Path::new("/Volumes").join(&name);
+    let folders = [cloud.join("work"), volume.join("work")];
+    for folder in &folders {
+        fs::create_dir(folder).unwrap();
+        for number in 0..DOCUMENTS {
+            fs::write(folder.join(format!("{number:04}.txt")), text(number)).unwrap();
+        }
+    }
+    // Ronde looks for new disks every five seconds.
+    thread::sleep(Duration::from_secs(8));
+    for folder in &folders {
+        let attacker = Running::start(Command::new("/usr/bin/perl").args(["-e", FAST_PROGRAM]).arg(folder));
+        println!("disk or cloud: {}", watch.wait_for("Ransomware was paused"));
+        assert_eq!(state(attacker.0.id()).chars().next(), Some('T'), "not paused");
+    }
+    // Ronde does not hold the disk back.
+    let ejected = Command::new("/usr/sbin/diskutil").args(["eject", &disk.0]).output().unwrap();
+    assert!(ejected.status.success() && !volume.exists(), "{ejected:?}");
+}
+
 #[test]
 fn leaves_everyday_programs_alone() {
     let home = Home::new("calm");
@@ -86,6 +178,13 @@ fn leaves_everyday_programs_alone() {
         let file = work.join(format!("{number:04}.txt"));
         if number % 2 == 0 { fs::write(file, "short new text\n".repeat(50)) } else { fs::remove_file(file) }.unwrap();
     }
+    // Then what people do with a whole folder, where Ronde has its own documents too.
+    let script = r#"cd "$1" && for n in 1 2 3 4 5 6; do cp work/0000.txt "$n.txt"; cp work/0002.txt "$n.md"; done
+      sed -i '' 's/short/long/' *.*; gzip -k *.txt; tar -czf all.tgz *.*
+      for n in 1 2 3 4 5 6; do openssl enc -aes-256-ctr -K 00 -iv 00 -in "$n.txt" -out "$n.txt.enc" 2>/dev/null; done
+      head -c 9000 /dev/urandom > key.bin; chmod 600 *.*; touch *.*; mkdir old; mv *.* old; rm -r old"#;
+    let output = Command::new("/bin/sh").args(["-c", script, "x", &home.path("Documents")]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
     thread::sleep(Duration::from_secs(3));
     let heard: Vec<String> = watch.1.try_iter().collect();
     assert!(heard.iter().all(|line| !line.contains("encrypted") && !line.contains("paused")), "{heard:?}");

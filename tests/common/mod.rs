@@ -85,15 +85,20 @@ impl Running {
     }
 
     pub fn wait_for(&self, words: &str) -> String {
-        let end = Instant::now() + LONG;
+        self.hears(words, LONG).unwrap_or_else(|heard| panic!("never said “{words}”, but:\n{heard}"))
+    }
+
+    /// The line with these words, or all that was said instead.
+    pub fn hears(&self, words: &str, time: Duration) -> Result<String, String> {
+        let end = Instant::now() + time;
         let mut heard = String::new();
         while let Ok(line) = self.1.recv_timeout(end.saturating_duration_since(Instant::now())) {
             if line.contains(words) {
-                return line;
+                return Ok(line);
             }
             heard += &format!("{line}\n");
         }
-        panic!("never said “{words}”, but:\n{heard}");
+        Err(heard)
     }
 }
 

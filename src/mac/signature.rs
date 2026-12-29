@@ -1,7 +1,10 @@
 //! Who made a program, according to its code signature.
+use crate::checks::clean::{Key, key};
 use core_foundation::url::CFURL;
 use security_framework::os::macos::code_signing::{Flags, SecRequirement, SecStaticCode};
-use std::path::Path;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Signature {
@@ -85,10 +88,27 @@ impl Signature {
     }
 }
 
+/// Signatures already read. A file that changed is read again.
+#[derive(Default)]
+pub struct Signatures(HashMap<PathBuf, (Option<Key>, Signature)>);
+
+impl Signatures {
+    pub fn of(&mut self, path: &Path) -> Signature {
+        let now = fs::metadata(path).ok().map(|info| key(&info));
+        match self.0.get(path) {
+            Some((known, signature)) if *known == now => *signature,
+            _ => {
+                let signature = Signature::of(path);
+                self.0.insert(path.to_path_buf(), (now, signature));
+                signature
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn macos_understands_every_requirement() {

@@ -18,11 +18,12 @@ pub use compression::unpack_lzfse;
 pub use download::download;
 pub use icons::icon_of;
 pub use kernel::{
-    Births, Listener, News, Process, Remote, Run, attribute, before_leaving, bytes_written, command_line, confine,
-    confine_reader, confine_updater, connections, files_being_written, files_named, files_open, forced_libraries,
-    free_space, give_way, listeners, make_pipe, path_of, pids, release_memory, running,
+    Births, Ends, Listener, News, Process, Remote, Run, attribute, before_leaving, bytes_written, command_line,
+    confine, confine_reader, confine_updater, connections, files_being_written, files_named, files_open,
+    forced_libraries, free_space, give_way, hide, is_writable_disk, listeners, make_pipe, path_of, pids, pipe_ends,
+    release_memory, running,
 };
-pub use signature::{Signature, is_made_by};
+pub use signature::{Signature, Signatures, is_made_by};
 pub use startup::{StartupItem, startup_folders, startup_items};
 
 use std::os::unix::fs::MetadataExt;

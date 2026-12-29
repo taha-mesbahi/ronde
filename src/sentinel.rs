@@ -2,21 +2,20 @@
 //!
 //! Apple only lets approved vendors see a program before it runs. Ronde asks the kernel to be woken up
 //! each time a program starts another one instead. It sleeps in between, which costs nothing.
-use crate::checks::behaviour::{self, Behaviour, Pipe};
-use crate::checks::clean::{Key, key};
+use crate::checks::behaviour::{self, Behaviour};
 use crate::checks::programs::is_odd_place;
-use crate::incident::{Alarm, Culprit, Incident, Kind};
-use crate::mac::{self, Births, News, Remote, Run, Signature};
-use crate::network::{self, Network, Servers, is_internet};
+use crate::incident::Alarm;
+use crate::mac::{self, Births, News, Run, Signatures};
+use crate::network::{Network, Servers};
+use crate::pipes::{Link, Pipes, Role};
 use crate::sites::{self, Sites};
 use crate::store::{Store, read_untrusted};
 use crate::text::clip;
 use crate::traps;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,9 +27,10 @@ const SLOW_TICK: Duration = Duration::from_secs(1);
 /// A program often changes, or opens what it came for, just after it started.
 const YOUNG: Duration = Duration::from_secs(20);
 const FILES_LOOK: Duration = Duration::from_millis(300);
-const NETWORK_LOOK: Duration = Duration::from_secs(5);
 /// Doubtful acts of one script count together during this time.
 const CHAIN: Duration = Duration::from_secs(600);
+/// Closing an app counts together with the others closed during this time.
+const LOCKOUT: Duration = Duration::from_secs(60);
 /// A longer script is not read.
 const LONGEST_SCRIPT: u64 = 64 * 1024;
 
@@ -75,11 +75,6 @@ impl Live {
     }
 }
 
-/// One of the runs of this program.
-fn run_of(program: &Path) -> Option<Run> {
-    mac::pids().into_iter().filter(|pid| mac::path_of(*pid).as_deref() == Some(program)).find_map(Run::of)
-}
-
 /// Lets a program that is no longer blocked continue, with everything inside it.
 pub fn resume(program: &Path) {
     let inside = mac::pids().into_iter().filter(|pid| mac::path_of(*pid).is_some_and(|path| path.starts_with(program)));
@@ -90,17 +85,17 @@ pub fn resume(program: &Path) {
 }
 
 /// Something to do regularly, starting now.
-struct Pace {
+pub struct Pace {
     every: Duration,
     last: Option<Instant>,
 }
 
 impl Pace {
-    fn new(every: Duration) -> Pace {
+    pub fn new(every: Duration) -> Pace {
         Pace { every, last: None }
     }
 
-    fn is_due(&mut self) -> bool {
+    pub fn is_due(&mut self) -> bool {
         let is_due = self.last.is_none_or(|last| last.elapsed() >= self.every);
         if is_due {
             self.last = Some(Instant::now());
@@ -121,6 +116,8 @@ pub struct Sentinel<'a> {
     pub home: &'a Path,
     /// Programs whose file has to be compared with known malware.
     pub launched: Sender<(Run, PathBuf)>,
+    /// Programs with a known author that talk to a dangerous server: one act among others.
+    pub doubtful: Receiver<(Run, Vec<String>)>,
 }
 
 /// One thing a group of programs did.
@@ -137,25 +134,13 @@ struct Memory {
     young: HashMap<i32, Newcomer>,
     /// Whose secrets each group of programs opened, and where.
     secrets: HashMap<i32, BTreeMap<&'static str, PathBuf>>,
-    signatures: HashMap<PathBuf, (Option<Key>, Signature)>,
+    signatures: Signatures,
     /// What each group of programs did, in order.
     acts: HashMap<i32, Vec<Act>>,
-    /// Which halves of “decode, then run” each group of programs has started.
-    pipes: HashMap<i32, HashSet<Pipe>>,
-}
-
-impl Memory {
-    fn signature(&mut self, path: &Path) -> Signature {
-        let now = fs::metadata(path).ok().map(|info| key(&info));
-        match self.signatures.get(path) {
-            Some((known, signature)) if *known == now => *signature,
-            _ => {
-                let signature = Signature::of(path);
-                self.signatures.insert(path.to_path_buf(), (now, signature));
-                signature
-            }
-        }
-    }
+    /// How many times each group of programs closed each everyday app, and since when.
+    closings: HashMap<i32, (Instant, HashMap<&'static str, usize>)>,
+    /// Who sends what to whom.
+    pipes: Pipes,
 }
 
 impl Sentinel<'_> {
@@ -170,8 +155,7 @@ impl Sentinel<'_> {
             }
         }
         // The first look at the list comes at once: others may have started meanwhile.
-        let (mut roll_call, mut files, mut network) =
-            (Pace::new(SLOW_TICK), Pace::new(FILES_LOOK), Pace::new(NETWORK_LOOK));
+        let (mut roll_call, mut files) = (Pace::new(SLOW_TICK), Pace::new(FILES_LOOK));
         while !over.load(Ordering::Relaxed) && !self.live.is_stopping() {
             let news = match &births {
                 Some(births) => births.wait(if memory.young.is_empty() { SLOW_TICK } else { FILES_LOOK }),
@@ -190,8 +174,8 @@ impl Sentinel<'_> {
             if files.is_due() {
                 self.look_again(&mut memory);
             }
-            if network.is_due() {
-                self.look_outside(&mut memory);
+            for (run, details) in self.doubtful.try_iter() {
+                self.accuse(Behaviour::KnownServer, run, details, false, &mut memory);
             }
         }
     }
@@ -238,6 +222,7 @@ impl Sentinel<'_> {
                 let details = libraries.iter().map(|library| library.display().to_string()).collect();
                 self.accuse(Behaviour::Injection, run, details, false, memory);
             }
+            self.judge_identity(run, &path, memory);
             // Nobody listens when the watch is ending.
             let _ = self.launched.send((run, path.clone()));
         }
@@ -247,9 +232,58 @@ impl Sentinel<'_> {
         memory.young.insert(pid, newcomer);
     }
 
+    /// Judges a program by its name and its place, against who answers for it.
+    fn judge_identity(&self, run: Run, path: &Path, memory: &mut Memory) {
+        let is_wallet = behaviour::imitated_wallet(path).is_some();
+        // Reading a signature takes time: only for a program that a command has just unmarked.
+        let is_unmarked = || {
+            let acts = memory.acts.get(&run.group);
+            acts.is_some_and(|acts| acts.iter().any(|act| act.behaviour == Behaviour::MarkRemoval))
+        };
+        let is_dropped = !is_wallet && is_odd_place(path, self.home) && is_unmarked();
+        if !(is_wallet || is_dropped) || !behaviour::is_nobodys(memory.signatures.of(path)) {
+            return;
+        }
+        let behaviour = if is_wallet { Behaviour::FalseApp } else { Behaviour::Dropper };
+        // Elsewhere, it may be the work of somebody who builds this wallet from its code.
+        let is_installed = path.starts_with("/Applications") || path.starts_with(self.home.join("Applications"));
+        self.accuse(behaviour, run, vec![path.display().to_string()], is_wallet && is_installed, memory);
+    }
+
+    /// `curl … | osascript` or `… | base64 -d | sh`, whatever stands between them.
+    fn judge_pipe(&self, run: Run, path: &Path, command: &[String], memory: &mut Memory) {
+        // First of all: the program may end at any moment.
+        let ends = mac::pipe_ends(run.pid);
+        let role = Role::of(path, command);
+        let command = clip(&format!("{} {}", path.display(), command.join(" ")), 1_000);
+        let link = Link { run, role, ends, command };
+        let now = |other: Run| if other.is_alive() { mac::pipe_ends(other.pid) } else { mac::Ends::default() };
+        if let Some(unseen) = memory.pipes.meet(link, now) {
+            let details = vec![unseen.commands.join(" | ")];
+            self.accuse(unseen.behaviour, unseen.reader, details, unseen.behaviour.is_paused(), memory);
+        }
+    }
+
+    /// Counts the everyday apps this group of programs closes.
+    fn judge_closing(&self, run: Run, path: &Path, command: &[String], memory: &mut Memory) {
+        let closed = behaviour::closed_apps(path, command);
+        if closed.is_empty() {
+            return;
+        }
+        memory.closings.retain(|_, (since, _)| since.elapsed() < LOCKOUT);
+        let (_, closings) = memory.closings.entry(run.group).or_insert_with(|| (Instant::now(), HashMap::new()));
+        closed.into_iter().for_each(|app| *closings.entry(app).or_default() += 1);
+        if behaviour::is_lockout(closings) {
+            let mut apps: Vec<&str> = closings.keys().copied().collect();
+            apps.sort_unstable();
+            self.accuse(Behaviour::Lockout, run, vec![apps.join(", ")], true, memory);
+        }
+    }
+
     /// Judges what this program was asked to do.
     fn judge_command(&self, run: Run, path: &Path, named: &[PathBuf], memory: &mut Memory) {
         let command = mac::command_line(run.pid);
+        self.judge_pipe(run, path, &command, memory);
         let line = || vec![clip(&format!("{} {}", path.display(), command.join(" ")), 1_000)];
         let accused = behaviour::judge_command(path, &command, self.home).or_else(|| {
             // The words may be in a file instead.
@@ -267,13 +301,7 @@ impl Sentinel<'_> {
         {
             self.accuse(Behaviour::KnownSite, run, vec![host, line().concat()], true, memory);
         }
-        if let Some(pipe) = behaviour::pipe_of(path, &command) {
-            let pipes = memory.pipes.entry(run.group).or_default();
-            pipes.insert(pipe);
-            if behaviour::runs_piped_code(pipes) {
-                self.accuse(Behaviour::HiddenCode, run, line(), false, memory);
-            }
-        }
+        self.judge_closing(run, path, &command, memory);
         let is_taken = {
             let traps = self.live.traps.lock().unwrap_or_else(PoisonError::into_inner);
             traps::taken(path, named, &traps).cloned()
@@ -305,6 +333,10 @@ impl Sentinel<'_> {
 
     fn look_at_files(&self, newcomer: &Newcomer, files: Vec<PathBuf>, memory: &mut Memory) {
         let Newcomer { run, path, .. } = newcomer;
+        // Somebody who looks for a word in every folder opens everything, one file after the other.
+        if traps::is_typed_search(*run, path) {
+            return;
+        }
         let secrets = files.into_iter().filter_map(|file| {
             let owner = behaviour::secret_owner(&file, self.home)?;
             (!behaviour::may_read(path, owner)).then_some((owner, file))
@@ -317,68 +349,9 @@ impl Sentinel<'_> {
         opened.extend(secrets);
         if behaviour::is_theft(&opened.keys().copied().collect::<Vec<_>>()) {
             let details = opened.iter().map(|(owner, file)| format!("{owner}: {}", file.display())).collect();
-            let signature = memory.signature(path);
+            let signature = memory.signatures.of(path);
             let pause = behaviour::may_pause_reader(signature, path);
             self.accuse(Behaviour::SecretTheft, *run, details, pause, memory);
-        }
-    }
-
-    fn look_outside(&self, memory: &mut Memory) {
-        let now = network::connections();
-        self.look_for_known_servers(&now, memory);
-        let mut suspects = Vec::new();
-        let mut network = self.live.network.lock().unwrap_or_else(PoisonError::into_inner);
-        for program in network.update(now, |path| memory.signature(path)) {
-            let talker = &network.talkers[&program];
-            let anonymous = matches!(talker.signature, Signature::Anonymous | Signature::Unsigned | Signature::Broken);
-            let internet = talker.remotes.iter().find(|remote| is_internet(remote.address));
-            if let Some(remote) = internet.filter(|_| anonymous && is_odd_place(&program, self.home)) {
-                let details = vec![format!("{} → {}, port {}", program.display(), remote.address, remote.port)];
-                // Honest sites share their addresses with bad ones: alone, the public list proves nothing.
-                let sites = Sites::open(self.alarm.store);
-                let is_known =
-                    |remote: &Remote| sites.as_ref().is_some_and(|sites| sites.knows(&remote.address.to_string()));
-                let run = talker.remotes.iter().any(is_known).then(|| run_of(&program)).flatten();
-                match run {
-                    Some(run) => suspects.push((run, details)),
-                    None => self.report_talker(program, details),
-                }
-            }
-        }
-        drop(network);
-        for (run, details) in suspects {
-            self.accuse(Behaviour::KnownServer, run, details, true, memory);
-        }
-    }
-
-    /// Compares each address with the lists of dangerous servers the owner added.
-    fn look_for_known_servers(&self, now: &HashMap<PathBuf, BTreeSet<Remote>>, memory: &mut Memory) {
-        if self.live.servers.is_empty() {
-            return;
-        }
-        for (program, remotes) in now {
-            let Some(remote) = remotes.iter().find(|remote| self.live.servers.contains(remote.address)) else {
-                continue;
-            };
-            let details = vec![format!("{} → {}, port {}", program.display(), remote.address, remote.port)];
-            // A browser may meet such an address by accident: a known author is reported, not paused.
-            let pause = !memory.signature(program).has_author();
-            if let Some(run) = run_of(program) {
-                self.accuse(Behaviour::KnownServer, run, details, pause, memory);
-            }
-        }
-    }
-
-    /// Told once: a tool you use every day must not come back every day.
-    fn report_talker(&self, program: PathBuf, details: Vec<String>) {
-        let kind = Kind::Behaviour(Behaviour::OddTalker);
-        let incidents = self.alarm.store.incidents().unwrap_or_default();
-        let already = incidents
-            .iter()
-            .any(|incident| incident.kind == kind && incident.culprits.iter().any(|known| known.program == program));
-        if !already {
-            let culprit = Culprit { program, paused: Vec::new() };
-            (self.alarm.report)(Incident::new(kind, vec![culprit], details));
         }
     }
 

@@ -187,6 +187,12 @@ pub enum Unread {
 
 const SF_DATALESS: u32 = 0x4000_0000;
 
+/// True for what iCloud, OneDrive and their like only keep on their servers.
+pub fn is_only_online(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    fs::symlink_metadata(path).is_ok_and(|info| info.st_flags() & SF_DATALESS != 0)
+}
+
 /// Reads a file somebody else controls, whole or not at all.
 pub fn read_untrusted(path: &Path, limit: u64) -> Result<Vec<u8>, Unread> {
     let (file, info) = open_untrusted(path)?;

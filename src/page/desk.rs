@@ -427,7 +427,7 @@ impl<'a> Page<'a> {
                         self.say("Otherwise Ronde only warns you.", "Sinon, Ronde vous prévient seulement."), on.pause))
                     (row("quarantine", "isolate", self.say("Put dangerous files in quarantine", "Mettre les fichiers dangereux en quarantaine"),
                         self.say("Malware and adware are moved as soon as they arrive. You can take them back.", "Les logiciels malveillants et publiciels sont écartés dès leur arrivée. Vous pouvez les reprendre."), on.isolate))
-                    (row("traps", "traps", self.say("Set traps for password thieves", "Poser des pièges à voleurs de mots de passe"),
+                    (row("traps", "traps", self.say("Set traps for thieves and ransomware", "Poser des pièges à voleurs et à rançongiciels"),
                         &self.traps_text(), on.traps))
                     (row("copies", "copies", self.say("Keep safe copies of documents", "Garder des copies saines des documents"),
                         self.say("Gives them back after ransomware. Uses disk space as documents change.", "Les rend après un rançongiciel. Utilise de l'espace disque quand les documents changent."), on.copies))
@@ -469,14 +469,14 @@ impl<'a> Page<'a> {
     /// The welcome describes the traps before any is set.
     pub(super) fn traps_text(self) -> String {
         let text = self.say(
-            "Empty drawers, under the name of wallets and browsers you do not have. Whatever opens one is paused at once.",
-            "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas. Le programme qui en ouvre un est aussitôt mis en pause.",
+            "Empty drawers, under the name of wallets and browsers you do not have, and small hidden documents among yours. Whatever opens a drawer is paused at once, and the alarm goes off when one of these documents gets encrypted.",
+            "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas, et de petits documents cachés parmi les vôtres. Le programme qui ouvre un tiroir est aussitôt mis en pause, et l'alerte part dès que l'un de ces documents est chiffré.",
         );
         match self.desk.map_or(0, |desk| desk.traps) {
             0 => text.to_owned(),
             set => format!(
                 "{text} {}",
-                both(format!("{set} set now."), format!("{set} posés en ce moment.")).get(self.lang())
+                both(format!("{set} drawers set now."), format!("{set} tiroirs posés en ce moment.")).get(self.lang())
             ),
         }
     }

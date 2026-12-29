@@ -2,8 +2,9 @@
 //!
 //! Encrypted data looks like pure noise. Photos, videos and archives look almost the same, but they
 //! start with a known signature that encryption destroys.
-use crate::store::{Unread, open_untrusted};
-use std::io::Read;
+use crate::store::{Unread, open_untrusted, read_untrusted};
+use std::io::{self, Read};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,23 @@ const DOCUMENTS: [&str; 62] = [
     "psd", "mp4", "mov", "m4a", "m4v", "mp3", "wav", "avi", "mkv", "zip", "7z", "gz", "rar", "eml", "sqlite", "rs",
     "py", "js", "java", "swift", "c", "cpp", "h", "go", "php", "css", "sh", "yml", "yaml", "toml", "ini", "ipynb",
 ];
+
+/// Made of words from one end to the other. Formats that may hold a picture are left out.
+const TEXTS: [&str; 24] = [
+    "txt", "md", "csv", "json", "xml", "html", "rtf", "rs", "py", "js", "java", "swift", "c", "cpp", "h", "go", "php",
+    "css", "sh", "yml", "yaml", "toml", "ini", "ipynb",
+];
+
+/// Their first bytes are always the same.
+const FIXED: [&str; 20] = [
+    "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "pdf", "jpg", "jpeg", "png", "gif", "heic", "webp", "mp4",
+    "m4a", "m4v", "zip", "rar", "sqlite",
+];
+
+/// Noise is looked for by pieces this long: some ransomware leaves every other piece alone, to go faster.
+const PIECE: usize = 64;
+/// By chance, a few pieces of an honest text look like noise.
+const NOISY: usize = 12;
 
 /// How files of a known kind start.
 const STARTS: [&[u8]; 29] = [
@@ -71,20 +89,70 @@ pub fn original_name(path: &Path) -> Option<PathBuf> {
     is_document(&original).then_some(original)
 }
 
-pub fn check(path: &Path) -> Result<Health, Unread> {
-    let (file, _) = open_untrusted(path)?;
-    let mut sample = Vec::with_capacity(SAMPLE);
-    file.take(SAMPLE as u64).read_to_end(&mut sample).map_err(|_| Unread::Refused)?;
-    Ok(judge(&sample))
+/// The kind a document has, or had before something was added to its name.
+fn kind(path: &Path) -> Option<String> {
+    let document = if is_document(path) { path.to_path_buf() } else { original_name(path)? };
+    Some(document.extension()?.to_string_lossy().to_ascii_lowercase())
 }
 
-fn judge(sample: &[u8]) -> Health {
+pub fn check(path: &Path) -> Result<Health, Unread> {
+    let (file, info) = open_untrusted(path)?;
+    let mut sample = Vec::with_capacity(SAMPLE);
+    (&file).take(SAMPLE as u64).read_to_end(&mut sample).map_err(|_| Unread::Refused)?;
+    let health = judge(&sample);
+    let Some(kind) = kind(path).filter(|_| health == Health::Healthy) else { return Ok(health) };
+    if FIXED.contains(&kind.as_str()) && !has_known_start(&sample) && sample.get(..PIECE).is_some_and(is_noisy) {
+        return Ok(Health::Scrambled);
+    }
+    if !TEXTS.contains(&kind.as_str()) {
+        return Ok(health);
+    }
+    // The start is not enough: some ransomware leaves it as it was.
+    let last = info.len().saturating_sub(SAMPLE as u64);
+    let places = [last / 2, last].into_iter().filter(|place| *place > 0);
+    let others: io::Result<Vec<Vec<u8>>> = places.map(|place| piece_at(&file, place)).collect();
+    let is_noise = |sample: &Vec<u8>| noisy_pieces(sample) >= NOISY;
+    let others = others.map_err(|_| Unread::Refused)?;
+    Ok(if is_noise(&sample) || others.iter().any(is_noise) { Health::Scrambled } else { health })
+}
+
+fn piece_at(file: &std::fs::File, place: u64) -> io::Result<Vec<u8>> {
+    let mut sample = vec![0; SAMPLE];
+    let read = file.read_at(&mut sample, place)?;
+    sample.truncate(read);
+    Ok(sample)
+}
+
+/// For a small text that Ronde knows: noise anywhere is damage.
+pub fn check_whole(path: &Path) -> Result<Health, Unread> {
+    const LARGEST: u64 = 1024 * 1024;
+    let bytes = read_untrusted(path, LARGEST)?;
+    Ok(if noisy_pieces(&bytes) > 0 { Health::Scrambled } else { Health::Healthy })
+}
+
+fn noisy_pieces(sample: &[u8]) -> usize {
+    sample.as_chunks::<PIECE>().0.iter().filter(|piece| is_noisy(piece.as_slice())).count()
+}
+
+/// Among 64 random bytes, about 57 differ and 32 are above 127. No writing does both: letters of English are
+/// all below, and those of other languages come back often.
+fn is_noisy(piece: &[u8]) -> bool {
+    let mut seen = [false; 256];
+    piece.iter().for_each(|byte| seen[usize::from(*byte)] = true);
+    seen.iter().filter(|seen| **seen).count() >= 50 && piece.iter().filter(|byte| **byte > 127).count() >= 16
+}
+
+fn has_known_start(sample: &[u8]) -> bool {
     let is_movie = sample
         .get(4..8)
         .is_some_and(|kind| [&b"ftyp"[..], b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&kind));
     // A PDF may have a few bytes before its signature.
     let is_pdf = sample[..sample.len().min(1024)].windows(5).any(|bytes| bytes == b"%PDF-");
-    if is_movie || is_pdf || STARTS.iter().any(|start| sample.starts_with(start)) {
+    is_movie || is_pdf || STARTS.iter().any(|start| sample.starts_with(start))
+}
+
+fn judge(sample: &[u8]) -> Health {
+    if has_known_start(sample) {
         Health::Healthy
     } else if sample.len() < SMALLEST {
         Health::Unknown
@@ -149,6 +217,49 @@ pub mod tests {
         }
         assert_eq!(judge(b""), Health::Unknown);
         assert_eq!(judge(&noise(6, 100)), Health::Unknown);
+    }
+
+    /// Leaves one piece out of `every`, from this place on.
+    fn half_encrypted(mut bytes: Vec<u8>, from: usize, every: usize) -> Vec<u8> {
+        let noise = noise(9, bytes.len());
+        for (at, byte) in bytes.iter_mut().enumerate().skip(from) {
+            if (at / PIECE).is_multiple_of(every) {
+                *byte = noise[at];
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn finds_documents_encrypted_in_part() {
+        let folder = std::env::temp_dir().join(format!("ronde-health-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let judged = |name: &str, bytes: &[u8]| {
+            std::fs::write(folder.join(name), bytes).unwrap();
+            check(&folder.join(name)).unwrap()
+        };
+        let text = "Compte rendu de la réunion du 24 décembre, à relire avant l'envoi.\n".repeat(400).into_bytes();
+        let arabic = "محضر اجتماع اليوم، للمراجعة قبل الإرسال إلى الجميع في المكتب.\n".repeat(400).into_bytes();
+        let chinese = "会议记录：请在发送之前仔细阅读并确认所有内容，谢谢大家的配合与支持。\n".repeat(400).into_bytes();
+        let source = std::fs::read(file!()).unwrap();
+        for (name, honest) in [("a.txt", &text), ("b.md", &arabic), ("c.csv", &chinese), ("d.rs", &source)] {
+            assert_eq!(judged(name, honest), Health::Healthy, "{name}");
+            // One piece out of three, everywhere or after an intact start, also under a new name.
+            assert_eq!(judged(name, &half_encrypted(honest.clone(), 0, 3)), Health::Scrambled, "{name}");
+            let later = half_encrypted(honest.clone(), 5000, 3);
+            assert_eq!(judged(name, &later), Health::Scrambled, "{name}");
+            assert_eq!(judged(&format!("{name}.locked"), &later), Health::Scrambled, "{name}");
+        }
+        let pdf = [b"%PDF-1.7\n".as_slice(), &b"<< /Type /Page >> endobj\n".repeat(400)].concat();
+        assert_eq!(judged("e.pdf", &pdf), Health::Healthy);
+        assert_eq!(judged("e.pdf", &half_encrypted(pdf, 0, 3)), Health::Scrambled);
+        // The older way to write Chinese only has large numbers.
+        let older: Vec<u8> = noise(5, 20_000).into_iter().map(|byte| 0xa1 + byte % 94).collect();
+        assert_eq!(judged("h.txt", &[b"-- ".as_slice(), &older].concat()), Health::Healthy);
+        // A picture stays noise after its start, and a page saved under the wrong name is only that.
+        assert_eq!(judged("f.jpg", &[b"\xff\xd8\xff\xe0".as_slice(), &noise(1, 20_000)].concat()), Health::Healthy);
+        assert_eq!(judged("g.jpg", &text), Health::Healthy);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

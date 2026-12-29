@@ -1,4 +1,5 @@
 //! The round itself. Every check runs at the same time, and one that breaks is reported as missed.
+pub mod acts;
 pub mod adware;
 mod apple_archive;
 pub mod archive;
@@ -7,10 +8,12 @@ pub mod clamav;
 pub mod clean;
 pub mod files;
 pub mod origin;
+pub mod pipeline;
 pub mod ports;
 pub mod programs;
 pub mod ransomware;
 pub mod settings;
+pub mod shell;
 pub mod spyware;
 pub mod traces;
 

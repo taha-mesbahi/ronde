@@ -3,6 +3,8 @@
 //! Each one bears the name of a browser or a wallet that this Mac does not have, so no honest program has a
 //! reason to open it. It is a pipe with a name, not a file: macOS holds whoever opens it at the door until
 //! Ronde answers. Ronde sleeps meanwhile, and the thief is caught before it could send anything away.
+pub mod decoys;
+
 use crate::checks::behaviour::{self, Behaviour};
 use crate::checks::shown;
 use crate::incident::Alarm;
@@ -83,6 +85,7 @@ fn is_pipe(path: &Path) -> bool {
 /// Takes every trap away.
 pub fn clear(home: &Path) {
     TRAPS.iter().for_each(|trap| trap.clear(home));
+    decoys::clear(home);
 }
 
 /// Tools that copy whole folders: a pipe inside is made again, not opened.
@@ -122,6 +125,11 @@ fn judge(program: &Path, is_alone: bool, signature: Signature, owner: &str) -> V
     } else {
         Visitor::Doubtful
     }
+}
+
+/// True for a search typed by itself: it opens every file and keeps none.
+pub fn is_typed_search(run: Run, program: &Path) -> bool {
+    is_typed(run, program) && !is_one_of(program, &COPIERS)
 }
 
 /// True for a command typed by itself, not called by a script.

@@ -43,7 +43,7 @@ Options
                         them back after ransomware. Uses disk space as documents change
   --no-pause            With watch: only warn, never pause a program
   --no-quarantine       With watch: only warn, never move a dangerous file
-  --no-traps            With watch: do not set traps for password thieves
+  --no-traps            With watch: do not set traps for thieves and ransomware
   --quiet               With watch: write in the terminal only, without notifications
   --data FOLDER         Where Ronde keeps what it knows (default ~/Library/Application Support/Ronde)
   --tries N             Tries per trick for test-ai (default 20)

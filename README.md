@@ -38,9 +38,15 @@ When a check could not finish, Ronde says “Not checked”. It never says “cl
 
 <img src="assets/module-watchman.svg" width="40" align="left" alt="">
 
-**The live watch** reads each file as it lands and judges each program as it starts. Known malware goes to quarantine. A program that locks your documents, shows a fake password window, reads the passwords of several browsers or mines in secret is paused, with everything it started. You decide what comes next.
+**The live watch** reads each file as it lands and judges each program as it starts. Known malware goes to quarantine. A program that locks your documents, shows a fake password window, closes your apps again and again, reads the passwords of several browsers or mines in secret is paused, with everything it started. You decide what comes next.
 
 **Traps for password thieves.** Ronde puts empty drawers where thieves always look, under the name of up to seven wallets and browsers you do not have. No honest program needs them. macOS holds whoever opens one until Ronde answers, and the thief is paused before it could send anything away. The traps use no processor time, and leave when you quit Ronde.
+
+**Lookouts for ransomware.** Two small documents of Ronde's own wait among yours, in Documents, Desktop, Pictures and Downloads. The Finder does not show them, but a program that encrypts everything meets them too. One is enough to raise the alarm, even when that program works slowly to go unnoticed. They also leave when you quit Ronde.
+
+**Disks and cloud folders.** The documents on your external disks, in iCloud Drive, OneDrive and the like are followed as well. The disks of Time Machine are left alone.
+
+**Hidden ways back in.** Thieves hide commands in the settings of the Terminal or of Git, take the name of Google or Microsoft to start with your Mac, or replace a wallet app by a copy. Ronde looks for all of these.
 
 **One doubtful act is reported, several in a row are stopped.** A script that takes away a warning of macOS may be an installer. The same script hiding its commands and sending a file away is an attack.
 
@@ -50,7 +56,7 @@ When a check could not finish, Ronde says “Not checked”. It never says “cl
 
 The journal shows what is in quarantine and what was stopped, day by day. “Been hacked?” says what to do after a theft, in the right order.
 
-With safe copies turned on, documents damaged by ransomware are given back in a new folder.
+**Safe copies** give back the documents that ransomware damaged, in a new folder. A copy takes no space until its document changes, and Ronde always leaves 20 GB free. They are on for a new installation, and your choice stays when you update.
 
 <img src="assets/module-network.svg" width="40" align="left" alt="">
 
@@ -80,7 +86,7 @@ On 24 December 2026, on one Mac (Apple M5 Pro, 15 cores, macOS 27.2.1), next to 
 Ronde reads with every core, ClamAV's command with one. The files are harmless, so this does not say how many real threats each one catches. Only independent laboratories can measure that, and none has tested Ronde.
 
 - **Quarantine:** a test virus was there 0.6 s after it arrived.
-- **Ransomware:** simulated, on 600 documents, 8 runs each, on 25 December 2026 while about 1,570 programs were running. A script was paused after 5 to 9 documents, a fast program after 33 to 58. The safe copies gave all of them back.
+- **Ransomware:** simulated, on 600 documents, 8 runs each, on 29 December 2026 while about 1,150 programs were running. A script was paused after 5 to 7 documents, a fast program after 9 to 19. In the first seconds, while Ronde still reads its lists, it was up to 13 and 48. The safe copies gave all of them back. `python3 bench/ransomware.py PATH_TO_RONDE` does it again on yours.
 - **Memory:** about 45 MB in the menu bar, up to 160 MB with the window open. The processes that read files took up to 400 MB each while they worked. Everything together stayed under 710 MB in normal use.
 
 ## What it cannot do
@@ -90,7 +96,8 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 - **Without ClamAV it knows less:** only Apple's own malware rules. With ClamAV's free lists, more than 540,000 descriptions.
 - It cannot see what programs with administrator rights do, nor pause them.
 - Malware running under your name could stop Ronde itself. Only a system extension approved by Apple is protected from this.
-- Ransomware that keeps the start of each file intact, or works slower than five documents in ten seconds, is not noticed live.
+- Ransomware that keeps the start of photos, PDF or Office files intact, or that is very slow, is only noticed when it reaches one of the two lookouts of a folder. There are none on external disks, nor in folders that your devices share.
+- On a very busy Mac, a program that lives for a thousandth of a second may pass unseen.
 - It does not read the whole disk, nor attachments kept inside Mail or Messages. Of photos and videos it reads the first megabyte. Files over 128 MB, archives locked with a password and disk images inside other ones are counted as skipped.
 - A trap only catches a thief that opens it. One that knows exactly which app it wants, and takes only that, passes beside.
 - A site that is on no list yet is not recognised, and Ronde does not block web pages in your browser. Only the origin of downloads and the commands of scripts are compared.

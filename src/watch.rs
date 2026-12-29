@@ -4,18 +4,20 @@
 //! start, what these programs do, and ransomware at work.
 use crate::checks::clean::{self, CleanFiles, key};
 use crate::checks::files::{self, Match, to_report, untrusted};
-use crate::checks::{origin, programs};
+use crate::checks::{origin, programs, shell};
 use crate::copies::Copies;
+use crate::disks;
 use crate::guard::{self, is_protected, protected_folders};
 use crate::incident::{self, Alarm, Incident, Kind};
 use crate::mac::{self, Run, Signature};
+use crate::outside::Outside;
 use crate::quarantine;
 use crate::round::{Action, Finding};
 use crate::scanner::{Request, Scanner};
-use crate::sentinel::{Live, Sentinel};
+use crate::sentinel::{Live, Pace, Sentinel};
 use crate::store::Store;
 use crate::text::both;
-use crate::traps;
+use crate::traps::{self, decoys};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -34,6 +36,8 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const LOOK: Duration = Duration::from_millis(100);
 /// Events taken at once, so that a flood of them never delays the reading for long.
 const HANDFUL: usize = 10_000;
+/// How often Ronde looks at what starts with the Terminal and with Git.
+const STARTS_CHECK: Duration = Duration::from_secs(5);
 /// How often Ronde looks for new malware rules.
 const RULES_CHECK: Duration = Duration::from_secs(600);
 /// The file scanner takes much memory and is seldom needed: unused for this long, it is closed.
@@ -158,6 +162,7 @@ impl Job<'_> {
             Some(folder) => (vec![folder.clone()], vec![folder.clone()]),
             None => (existing(files::watched_folders(&options.home)), existing(protected_folders(&options.home))),
         };
+        let lookouts = if options.traps { decoys::places(&options.home) } else { Vec::new() };
         let copies = if options.copies {
             Some(Copies::open(store, options.home.join("Desktop")).map_err(|error| error.to_string())?)
         } else {
@@ -166,6 +171,7 @@ impl Job<'_> {
 
         let (malware_sender, malware_news) = mpsc::channel();
         let (document_sender, document_news) = mpsc::channel();
+        let disk_documents = options.only.is_none().then(|| document_sender.clone());
         let (malware_folders, document_folders) = (malware.clone(), documents.clone());
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             let Ok(event) = event else {
@@ -198,16 +204,25 @@ impl Job<'_> {
         thread::scope(|scope| {
             // Started first: they work while the rules are still being read, and while macOS asks the owner
             // whether Ronde may open the folders. That question can stay on the screen for hours.
-            let sentinel = Sentinel { alarm: &alarm, live, home: &options.home, launched: launch_sender };
+            let (home, (doubt_sender, doubtful)) = (&options.home, mpsc::channel());
+            let sentinel = Sentinel { alarm: &alarm, live, home, launched: launch_sender, doubtful };
+            let outside = Outside { alarm: &alarm, live, home, doubtful: doubt_sender };
+            let over = &over;
             let guards = vec![
-                scope.spawn(|| sentinel.stand(&over)),
+                scope.spawn(|| sentinel.stand(over)),
+                scope.spawn(|| outside.stand(over)),
+                scope.spawn(move || {
+                    if let Some(documents) = disk_documents {
+                        disks::stand(&options.home, &documents, live, over);
+                    }
+                }),
                 scope.spawn(|| match options.traps {
-                    true => traps::stand(&alarm, live, &options.home, &over),
+                    true => traps::stand(&alarm, live, &options.home, over),
                     false => traps::clear(&options.home),
                 }),
                 scope.spawn(move || {
                     let is_released = |run: Run| incident::is_released(store, run);
-                    guard::protect(&document_news, safe_copies, options.pause, is_released, report);
+                    guard::protect(&document_news, lookouts, safe_copies, options.pause, is_released, report);
                 }),
             ];
             if let Some(copies) = &copies {
@@ -219,6 +234,10 @@ impl Job<'_> {
             let scanner = &scanner;
             let judge = scope.spawn(move || self.judge_programs(scanner, &launched));
             let result = self.open_folders(&mut watcher, &all).and_then(|()| {
+                // Only now: before, macOS may still be asking the owner about these folders.
+                if options.traps {
+                    decoys::set(&options.home, &documents);
+                }
                 let (read_again, orders) = mpsc::channel();
                 let folders = &malware;
                 // Apart, because it is slow: a file that arrives now must not wait for it.
@@ -237,12 +256,17 @@ impl Job<'_> {
 
     /// Asks macOS for news of these folders. Waits for as long as the owner has not allowed or refused it.
     fn open_folders(&self, watcher: &mut impl Watcher, folders: &BTreeSet<PathBuf>) -> Result<(), String> {
-        for folder in folders {
+        // Those that need no answer first: each question of macOS waits for its owner.
+        let (own, others): (Vec<_>, Vec<_>) = folders.iter().partition(|folder| folder.starts_with(&self.options.home));
+        let mut refused = Vec::new();
+        for folder in others.into_iter().chain(own) {
+            // Asked before following it: the job that protects documents must never wait for an answer.
+            refused.extend(refused_folders([folder], &self.options.home));
             let problem = |error| format!("{}: {error}", folder.display());
             watcher.watch(folder, RecursiveMode::Recursive).map_err(problem)?;
         }
         (self.tell)(Message::Started { folders: folders.len() });
-        (self.tell)(Message::Refused(refused_folders(folders, &self.options.home)));
+        (self.tell)(Message::Refused(refused));
         Ok(())
     }
 
@@ -297,6 +321,7 @@ impl Job<'_> {
         // What arrived while Ronde was not running.
         let mut lost = true;
 
+        let (mut starts, mut starts_pace) = (shell::Starts::new(&self.options.home), Pace::new(STARTS_CHECK));
         let mut arrivals = Arrivals::default();
         let mut last_look = Instant::now();
         let mut last_check = Instant::now();
@@ -314,6 +339,11 @@ impl Job<'_> {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err("macOS stopped sending file events".to_owned()),
+            }
+            if starts_pace.is_due() {
+                for finding in starts.news(self.store) {
+                    (self.tell)(Message::Alert(Box::new(finding)));
+                }
             }
             if last_check.elapsed() > RULES_CHECK {
                 last_check = Instant::now();

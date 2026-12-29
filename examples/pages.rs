@@ -88,7 +88,7 @@ fn desk() -> Desk {
             login: true,
             pause: true,
             isolate: true,
-            copies: false,
+            copies: true,
             lists: true,
             sites: true,
             updates: true,

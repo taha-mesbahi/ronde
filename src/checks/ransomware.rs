@@ -2,7 +2,7 @@
 use super::clean::{self, CleanFiles, key};
 use super::files::{Walk, walk_where};
 use super::{Report, Scene, counted, evidence, joined, listed, shown};
-use crate::guard::{is_ignored, protected_folders};
+use crate::guard::{cloud_folders, is_ignored, protected_folders};
 use crate::health::{self, Health, is_document};
 use crate::incident::Kind;
 use crate::round::{Action, AiAnswer, Area, Finding, Protection, Severity, Switch};
@@ -16,11 +16,11 @@ pub const NAME: &str = "ransomware";
 /// Fewer damaged documents than this can be an accident.
 const ENOUGH: usize = 5;
 /// Changes when the way to judge a document changes: everything is then read again.
-const METHOD: [u8; 32] = [1; 32];
+const METHOD: [u8; 32] = [2; 32];
 
 pub fn check(scene: &Scene) -> Report {
     let enter = |folder: &Path| !is_ignored(&folder.file_name().unwrap_or_default().to_string_lossy());
-    let folders = protected_folders(&scene.home);
+    let folders = [protected_folders(&scene.home), cloud_folders(&scene.home)].concat();
     let walk = folders.par_iter().map(|folder| walk_where(folder, &enter)).reduce(Walk::default, Walk::join);
     let documents: Vec<PathBuf> = walk.files.into_par_iter().filter(|file| is_document(file)).collect();
     let mut memory = if scene.manner.full {

@@ -18,7 +18,7 @@ pub struct Settings {
     pub updates: bool,
     /// The last version the owner was told about.
     pub announced: String,
-    /// Set traps where thieves look for passwords.
+    /// Set traps where thieves look for passwords, and lookouts among the documents.
     pub traps: bool,
     /// `auto`, `light` or `dark`.
     pub theme: String,
@@ -33,7 +33,8 @@ impl Default for Settings {
             watch: true,
             pause: true,
             isolate: true,
-            copies: false,
+            // They cost nothing until a document changes, and always leave 20 GB free.
+            copies: true,
             lists: true,
             sites: true,
             updates: true,

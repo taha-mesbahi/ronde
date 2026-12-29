@@ -1,5 +1,8 @@
 //! Judges running programs and those that start by themselves, by author, place and behaviour.
 //! This is what can notice malware nobody has catalogued yet.
+use super::behaviour::{Behaviour, imitated_wallet, is_nobodys};
+use super::pipeline;
+use super::shell;
 use super::{Report, Scene, counted, evidence, joined, listed, shown};
 use crate::mac::{self, Signature, StartupItem};
 use crate::round::{Action, AiAnswer, Area, Evidence, Finding, Pane, Severity};
@@ -27,12 +30,16 @@ pub fn payload(item: &StartupItem) -> Option<PathBuf> {
 pub fn is_odd_place(path: &Path, home: &Path) -> bool {
     let temporary = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/Users/Shared"];
     let library = home.join("Library");
+    // `~/.agent`: honest tools hide a folder there, never a program by itself.
+    let is_alone_and_hidden =
+        || path.parent() == Some(home) && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
     let hidden_in = |root: &Path| {
         path.strip_prefix(root)
             .is_ok_and(|rest| rest.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')))
     };
     temporary.iter().any(|root| path.starts_with(root))
         || path.starts_with(library.join("Caches"))
+        || is_alone_and_hidden()
         || hidden_in(&library)
         || hidden_in(Path::new("/Library"))
 }
@@ -40,13 +47,22 @@ pub fn is_odd_place(path: &Path, home: &Path) -> bool {
 /// Commands that fetch or unpack code and run it at once, so that no file is left to scan.
 fn runs_unseen_code(command: &str) -> bool {
     let text = command.to_ascii_lowercase();
-    let to_shell =
-        ["| sh", "|sh", "| bash", "|bash", "| zsh", "|zsh", "| python", "|python", "| osascript", "|osascript"];
-    let piped = to_shell.iter().any(|pipe| text.contains(pipe));
-    let fetches = text.contains("curl ") || text.contains("wget ");
     let substituted = ["$(curl", "`curl", "$(wget", "`wget"].iter().any(|call| text.contains(call));
-    let decodes = text.contains("base64 -d") || text.contains("base64 --decode");
-    (piped && (fetches || decodes)) || substituted || text.contains("/dev/tcp/")
+    pipeline::runs_unseen_code(&text) || substituted
+}
+
+/// Makers whose programs are always signed, by the start of their labels.
+fn claimed_maker(label: &str) -> Option<&'static str> {
+    const MAKERS: [(&str, &str); 4] = [
+        ("com.google.", "Google"),
+        ("com.microsoft.", "Microsoft"),
+        ("com.adobe.", "Adobe"),
+        ("org.mozilla.", "Mozilla"),
+    ];
+    let label = label.to_ascii_lowercase();
+    // Where Google used to lodge the projects of others.
+    let is_guest = label.starts_with("com.google.code.");
+    MAKERS.iter().find(|(start, _)| label.starts_with(start) && !is_guest).map(|(_, maker)| *maker)
 }
 
 fn claims_to_be_apple(name: &str) -> bool {
@@ -114,6 +130,25 @@ fn judge_startup(item: &StartupItem, signature: Signature, home: &Path) -> Optio
             ),
         );
     }
+    if let Some(maker) = claimed_maker(&item.label).filter(|_| is_nobodys(signature)) {
+        // With administrator rights, it may also be a script of the company that lent this Mac.
+        let is_personal = item.file.starts_with(home);
+        return reason(
+            if is_personal { Severity::Urgent } else { Severity::Review },
+            both(
+                format!("A startup item pretends to be {maker}"),
+                format!("Un programme au démarrage se fait passer pour {maker}"),
+            ),
+            both(
+                format!(
+                    "Its name says {maker}, which signs all its programs, but nobody known signed this one. Malware does this to go unnoticed."
+                ),
+                format!(
+                    "Son nom dit {maker}, qui signe tous ses programmes, mais personne de connu n'a signé celui-ci. Les logiciels malveillants font cela pour passer inaperçus."
+                ),
+            ),
+        );
+    }
     let hidden = |text: &str| text.contains(is_invisible);
     if hidden(&command) || hidden(&item.label) || hidden(&item.file.to_string_lossy()) {
         return reason(
@@ -159,6 +194,9 @@ fn judge_startup(item: &StartupItem, signature: Signature, home: &Path) -> Optio
 fn judge_program(path: &Path, signature: Signature, home: &Path) -> Option<Reason> {
     let name = path.file_name()?.to_string_lossy();
     let reason = |severity, title, meaning| Some(Reason { severity, title, meaning });
+    if imitated_wallet(path).is_some() && is_nobodys(signature) {
+        return reason(Severity::Urgent, Behaviour::FalseApp.title(), Behaviour::FalseApp.meaning());
+    }
     match signature {
         Signature::Revoked => reason(
             Severity::Urgent,
@@ -306,6 +344,10 @@ pub fn startup_finding(item: &StartupItem, signature: Signature, is_new: bool, h
 pub fn check(scene: &Scene) -> Report {
     let mut report = Report { engine: "macOS signatures".to_owned(), ..Report::default() };
     check_startup(scene, &mut report);
+    for (finding, ids) in shell::judge(&scene.home, |id| scene.trusted.contains(id)) {
+        report.findings.push(finding);
+        report.doubtful.extend(ids);
+    }
     let running = check_programs(scene, &mut report);
     report.looked = joined(
         counted(running, ("running program", "running programs"), ("programme ouvert", "programmes ouverts")),
@@ -379,7 +421,21 @@ fn check_programs(scene: &Scene, report: &mut Report) -> usize {
 
     let mut doubtful: BTreeMap<&Path, (Reason, Vec<&Path>)> = BTreeMap::new();
     for path in programs {
-        if let Some(reason) = judge_program(path, scene.signature(path), &scene.home) {
+        let signature = scene.signature(path);
+        let mark = format!("signed {}", path.display());
+        let was_signed = scene.known.as_ref().is_some_and(|known| known.seen.contains(&mark));
+        let is_app = scene.apps.iter().any(|app| app == path);
+        // Kept until its owner answers.
+        if is_app && (signature.has_author() || was_signed) {
+            report.seen.insert(mark);
+        }
+        let is_replaced = is_app && was_signed && is_nobodys(signature);
+        let reason = match judge_program(path, signature, &scene.home) {
+            Some(reason) if reason.severity == Severity::Urgent => Some(reason),
+            _ if is_replaced => Some(replaced()),
+            reason => reason,
+        };
+        if let Some(reason) = reason {
             let group = doubtful.entry(owner(path)).or_insert_with(|| (reason.clone(), Vec::new()));
             if reason.severity < group.0.severity {
                 group.0 = reason;
@@ -410,6 +466,18 @@ fn check_programs(scene: &Scene, report: &mut Report) -> usize {
         report.findings.push(trustable(finding(reason, name, evidence, false), trust));
     }
     running
+}
+
+/// An app whose maker was known at an earlier round, and is no longer.
+fn replaced() -> Reason {
+    Reason {
+        severity: Severity::Review,
+        title: both("An app was replaced by another one", "Une app a été remplacée par une autre"),
+        meaning: both(
+            "At an earlier round, a maker known to Apple had signed it. Nobody known signed the one that is there now. Thieves replace an app by a copy that spies on you; a pirated copy or an app you built yourself look the same.",
+            "Lors d'une ronde précédente, un éditeur connu d'Apple l'avait signée. Personne de connu n'a signé celle qui est là maintenant. Des voleurs remplacent une app par une copie qui vous espionne ; une copie piratée ou une app construite par vous y ressemblent.",
+        ),
+    }
 }
 
 fn unsigned_group(files: Vec<String>) -> Finding {
@@ -481,6 +549,24 @@ mod tests {
         assert_eq!(severity(&fake, Signature::Apple), None);
         let reason = judge_program(Path::new("/opt/trustd"), Signature::Anonymous, Path::new(HOME)).unwrap();
         assert_eq!(reason.severity, Severity::Urgent);
+    }
+
+    #[test]
+    fn only_a_maker_may_use_its_name() {
+        let updater = item("com.google.keystone.agent", &["/Users/sample/Library/G.app/Contents/MacOS/GoogleUpdate"]);
+        assert_eq!(severity(&updater, Signature::Anonymous), Some(Severity::Urgent));
+        assert_eq!(severity(&updater, Signature::Identified), None);
+        let mut managed = item("com.microsoft.setup", &["/bin/bash", "/Library/Company/setup.sh"]);
+        managed.file = "/Library/LaunchDaemons/com.microsoft.setup.plist".into();
+        assert_eq!(severity(&managed, Signature::Unsigned), Some(Severity::Review));
+        let guest = item("com.google.code.tool", &["/opt/tool"]);
+        assert_eq!(severity(&guest, Signature::Anonymous), None);
+        let wallet = Path::new("/Applications/Ledger Wallet.app/Contents/MacOS/Ledger Wallet");
+        let judged = |signature| judge_program(wallet, signature, Path::new(HOME)).map(|reason| reason.severity);
+        assert_eq!((judged(Signature::Anonymous), judged(Signature::Identified)), (Some(Severity::Urgent), None));
+        // A backdoor that restarts itself from a file hidden in the home folder.
+        let agent = item("com.finder.helper", &["/bin/bash", "/Users/sample/.agent"]);
+        assert_eq!(severity(&agent, Signature::Unsigned), Some(Severity::Review));
     }
 
     #[test]
