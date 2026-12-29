@@ -28,6 +28,8 @@ pub struct State {
     pub headline: String,
     /// Programs Ronde paused, waiting for a decision.
     pub paused: Vec<(Timestamp, String)>,
+    /// The number of a newer Ronde.
+    pub newer: Option<String>,
     pub is_running: bool,
     pub watch: bool,
     pub login: bool,
@@ -96,13 +98,17 @@ impl State {
                 ],
             )?)?;
         }
+        if let Some(newer) = &self.newer {
+            let title = both(format!("Download Ronde {newer}…"), format!("Télécharger Ronde {newer}…"));
+            menu.append(&MenuItem::with_id("newer", title.get(self.lang), true, None))?;
+        }
         let round = MenuItem::with_id("round", self.say("Run a round", "Lancer une ronde"), !self.is_running, None);
         menu.append_items(&[
             &line(),
             &item("open", "Open Ronde", "Ouvrir Ronde"),
             &round,
             &item("network", "Outgoing connections", "Connexions sortantes"),
-            &item("quarantine", "Quarantine", "Quarantaine"),
+            &item("journal", "Journal and quarantine", "Journal et quarantaine"),
             &line(),
             &CheckMenuItem::with_id("watch", self.say("Live watch", "Surveillance en direct"), true, self.watch, None),
             &CheckMenuItem::with_id(
@@ -161,7 +167,12 @@ fn app_menu(lang: Lang) -> tray_icon::menu::Result<Menu> {
                 as &dyn IsMenuItem,
             &MenuItem::with_id("findings", say("Findings", "Constats"), true, key(Code::Digit1)),
             &MenuItem::with_id("network", say("Outgoing connections", "Connexions sortantes"), true, key(Code::Digit2)),
-            &MenuItem::with_id("quarantine", say("Quarantine", "Quarantaine"), true, key(Code::Digit3)),
+            &MenuItem::with_id(
+                "journal",
+                say("Journal and quarantine", "Journal et quarantaine"),
+                true,
+                key(Code::Digit3),
+            ),
         ],
     )?;
     let edit = Submenu::with_items(

@@ -1,12 +1,13 @@
 use ronde::ai::{self, LocalAi};
 use ronde::checks::{self, Manner, spyware};
+use ronde::lists::Source;
 use ronde::round::{Round, Severity, Status, Verdict};
 use ronde::scanner::{self, Request, Scanner};
 use ronde::sentinel::Live;
 use ronde::store::{Store, write_private};
 use ronde::text::{Lang, printable};
 use ronde::watch::Message;
-use ronde::{app, incident, install, lists, mac, page, sample, watch};
+use ronde::{app, incident, install, lists, mac, page, sample, traps, version, watch};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -23,7 +24,8 @@ Ronde, a security round for your Mac
   ronde uninstall       Stop it and no longer open it at login
   ronde release         Let a program paused by the live watch continue
   ronde scan PATH       Look for malware in one file, folder or disk, now
-  ronde update          Get ClamAV's new malware lists now. The app does it by itself
+  ronde update          Get the new lists of threats now. The app does it by itself
+  ronde journal         What the live watch stopped or noticed, one JSON object per line
   ronde accept          Trust the new programs and ports of the last check
   ronde import PATH     Add spyware lists (a .stix2 file, or a folder of them)
   ronde test-ai         Count how often your local AI can be fooled
@@ -41,6 +43,7 @@ Options
                         them back after ransomware. Uses disk space as documents change
   --no-pause            With watch: only warn, never pause a program
   --no-quarantine       With watch: only warn, never move a dangerous file
+  --no-traps            With watch: do not set traps for password thieves
   --quiet               With watch: write in the terminal only, without notifications
   --data FOLDER         Where Ronde keeps what it knows (default ~/Library/Application Support/Ronde)
   --tries N             Tries per trick for test-ai (default 20)
@@ -56,6 +59,7 @@ struct Options {
     copies: bool,
     pause: bool,
     isolate: bool,
+    traps: bool,
     notify: bool,
     output: Option<PathBuf>,
     json: Option<PathBuf>,
@@ -76,6 +80,7 @@ impl Options {
             copies: false,
             pause: true,
             isolate: true,
+            traps: true,
             notify: true,
             output: None,
             json: None,
@@ -93,6 +98,7 @@ impl Options {
                 "--copies" => options.copies = true,
                 "--no-pause" => options.pause = false,
                 "--no-quarantine" => options.isolate = false,
+                "--no-traps" => options.traps = false,
                 "--quiet" => options.notify = false,
                 "--output" => options.output = Some(value()?.into()),
                 "--json" => options.json = Some(value()?.into()),
@@ -151,9 +157,11 @@ fn run(options: &Options) -> Result<ExitCode, String> {
                 pause: options.pause,
                 copies: options.copies,
                 isolate: options.isolate,
+                traps: options.traps,
                 home: mac::home(),
                 only,
             };
+            mac::before_leaving(|| traps::clear(&mac::home()));
             println!("Press Control-C to stop.");
             watch::watch(
                 &store()?,
@@ -170,6 +178,7 @@ fn run(options: &Options) -> Result<ExitCode, String> {
         }
         ("uninstall", None) => {
             install::uninstall(&store()?)?;
+            traps::clear(&mac::home());
             println!("Ronde no longer opens at login.");
             Ok(ExitCode::SUCCESS)
         }
@@ -188,13 +197,14 @@ fn run(options: &Options) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        ("update", None) => match lists::update(&store()?).problem {
-            None => {
-                println!("ClamAV's lists are up to date.");
-                Ok(ExitCode::SUCCESS)
+        ("update", None) => update(&store()?),
+        ("journal", None) => {
+            for incident in store()?.incidents().map_err(|error| error.to_string())? {
+                println!("{}", serde_json::to_string(&incident).map_err(|error| error.to_string())?);
             }
-            Some(problem) => Err(problem),
-        },
+            Ok(ExitCode::SUCCESS)
+        }
+        (lists::FETCH, Some(name)) => lists::fetch_here(&store()?, name).map(|()| ExitCode::SUCCESS),
         (lists::COMMAND, None) => Err(lists::become_updater()),
         (scanner::COMMAND, mode) => {
             let background = mode.as_deref().is_some_and(|mode| mode == Path::new(scanner::BACKGROUND));
@@ -210,7 +220,32 @@ fn run(options: &Options) -> Result<ExitCode, String> {
     }
 }
 
+fn update(store: &Store) -> Result<ExitCode, String> {
+    let mut problems = Vec::new();
+    for source in Source::ALL {
+        let (name, problem) = match (source, source.is_possible()) {
+            (Source::ClamAv, true) => ("ClamAV's lists", lists::update(store, source).problem),
+            (Source::ClamAv, false) => {
+                println!("ClamAV is not on this Mac. To add its lists: brew install clamav");
+                continue;
+            }
+            (Source::Sites, _) => ("The list of dangerous sites", lists::update(store, source).problem),
+            (Source::Version, _) => ("The search for a newer Ronde", lists::update(store, source).problem),
+        };
+        match problem {
+            None if source == Source::Version => match version::newer(store) {
+                Some(newer) => println!("Ronde {newer} is available: {}", version::PAGE),
+                None => println!("Ronde: up to date."),
+            },
+            None => println!("{name}: up to date."),
+            Some(problem) => problems.push(format!("{name}: {problem}")),
+        }
+    }
+    if problems.is_empty() { Ok(ExitCode::SUCCESS) } else { Err(problems.join("\n")) }
+}
+
 fn open_app(options: &Options, store: Store) -> Result<ExitCode, String> {
+    mac::before_leaving(|| traps::clear(&mac::home()));
     app::run(store, options.at_login)?;
     Ok(ExitCode::SUCCESS)
 }

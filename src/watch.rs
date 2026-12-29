@@ -4,10 +4,10 @@
 //! start, what these programs do, and ransomware at work.
 use crate::checks::clean::{self, CleanFiles, key};
 use crate::checks::files::{self, Match, to_report, untrusted};
-use crate::checks::programs;
+use crate::checks::{origin, programs};
 use crate::copies::Copies;
 use crate::guard::{self, is_protected, protected_folders};
-use crate::incident::{self, Incident, Kind};
+use crate::incident::{self, Alarm, Incident, Kind};
 use crate::mac::{self, Run, Signature};
 use crate::quarantine;
 use crate::round::{Action, Finding};
@@ -15,6 +15,7 @@ use crate::scanner::{Request, Scanner};
 use crate::sentinel::{Live, Sentinel};
 use crate::store::Store;
 use crate::text::both;
+use crate::traps;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -48,6 +49,8 @@ pub struct Options {
     pub copies: bool,
     /// Move a file that matches known malware or adware to quarantine as soon as it arrives.
     pub isolate: bool,
+    /// Set traps where thieves look for passwords.
+    pub traps: bool,
     pub home: PathBuf,
     /// One folder to watch, such as an external disk, instead of the usual ones.
     pub only: Option<PathBuf>,
@@ -131,12 +134,12 @@ fn locked(scanner: &Shared) -> MutexGuard<'_, Scanner> {
 }
 
 /// Folders of the owner that macOS does not let this program open.
-pub fn refused_folders(folders: &[PathBuf], home: &Path) -> Vec<PathBuf> {
+pub fn refused_folders<'a>(folders: impl IntoIterator<Item = &'a PathBuf>, home: &Path) -> Vec<PathBuf> {
     let refuses = |folder: &&PathBuf| {
         folder.starts_with(home)
             && folder.read_dir().is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
     };
-    folders.iter().filter(refuses).cloned().collect()
+    folders.into_iter().filter(refuses).cloned().collect()
 }
 
 struct Job<'a> {
@@ -186,32 +189,22 @@ impl Job<'_> {
         })
         .map_err(|error| error.to_string())?;
         let all: BTreeSet<PathBuf> = malware.iter().chain(&documents).cloned().collect();
-        for folder in &all {
-            watcher
-                .watch(folder, RecursiveMode::Recursive)
-                .map_err(|error| format!("{}: {error}", folder.display()))?;
-        }
-        let all: Vec<PathBuf> = all.into_iter().collect();
-        tell(Message::Started { folders: all.len() });
-        tell(Message::Refused(refused_folders(&all, &options.home)));
-
         let over = AtomicBool::new(false);
         let (launch_sender, launched) = mpsc::channel();
         let report = |incident: Incident| self.report(incident);
+        let alarm = Alarm::new(store, options.pause, &report);
         let safe_copies = copies.as_ref();
         let scanner = Mutex::new(Scanner::new(store));
         thread::scope(|scope| {
-            // Started first: it watches while the rules are still being read.
-            let sentinel = Sentinel {
-                store,
-                live,
-                home: &options.home,
-                may_pause: options.pause,
-                launched: launch_sender,
-                report: &report,
-            };
+            // Started first: they work while the rules are still being read, and while macOS asks the owner
+            // whether Ronde may open the folders. That question can stay on the screen for hours.
+            let sentinel = Sentinel { alarm: &alarm, live, home: &options.home, launched: launch_sender };
             let guards = vec![
                 scope.spawn(|| sentinel.stand(&over)),
+                scope.spawn(|| match options.traps {
+                    true => traps::stand(&alarm, live, &options.home, &over),
+                    false => traps::clear(&options.home),
+                }),
                 scope.spawn(move || {
                     let is_released = |run: Run| incident::is_released(store, run);
                     guard::protect(&document_news, safe_copies, options.pause, is_released, report);
@@ -225,19 +218,32 @@ impl Job<'_> {
             }
             let scanner = &scanner;
             let judge = scope.spawn(move || self.judge_programs(scanner, &launched));
-            let (read_again, orders) = mpsc::channel();
-            let folders = &malware;
-            // Apart, because it is slow: a file that arrives now must not wait for it.
-            let reader = scope.spawn(move || self.catch_up(folders, &orders));
-            let result = self.look_for_malware(scanner, &malware, &malware_news, &read_again);
-            drop(read_again);
+            let result = self.open_folders(&mut watcher, &all).and_then(|()| {
+                let (read_again, orders) = mpsc::channel();
+                let folders = &malware;
+                // Apart, because it is slow: a file that arrives now must not wait for it.
+                let reader = scope.spawn(move || self.catch_up(folders, &orders));
+                let result = self.look_for_malware(scanner, &malware, &malware_news, &read_again);
+                drop(read_again);
+                reader.join().unwrap_or_else(|_| Err("reading the folders stopped unexpectedly".to_owned())).and(result)
+            });
             over.store(true, Ordering::Relaxed);
             // Closes the channel, which ends the ransomware job.
             drop(watcher);
             let ended = guards.into_iter().chain([judge]).filter_map(|job| job.join().err()).count();
-            let read = reader.join().unwrap_or_else(|_| Err("reading the folders stopped unexpectedly".to_owned()));
-            if ended > 0 { Err("one of the jobs stopped unexpectedly".to_owned()) } else { read.and(result) }
+            if ended > 0 { Err("one of the jobs stopped unexpectedly".to_owned()) } else { result }
         })
+    }
+
+    /// Asks macOS for news of these folders. Waits for as long as the owner has not allowed or refused it.
+    fn open_folders(&self, watcher: &mut impl Watcher, folders: &BTreeSet<PathBuf>) -> Result<(), String> {
+        for folder in folders {
+            let problem = |error| format!("{}: {error}", folder.display());
+            watcher.watch(folder, RecursiveMode::Recursive).map_err(problem)?;
+        }
+        (self.tell)(Message::Started { folders: folders.len() });
+        (self.tell)(Message::Refused(refused_folders(folders, &self.options.home)));
+        Ok(())
     }
 
     fn report(&self, incident: Incident) {
@@ -336,7 +342,11 @@ impl Job<'_> {
             for found in to_report(answer.threats, self.store) {
                 self.meet_threat(&found);
             }
-            for finding in new_startup_items(&changed, &self.options.home) {
+            let mut findings = new_startup_items(&changed, &self.options.home);
+            // What is already in quarantine is no longer there.
+            changed.retain(|path| path.exists());
+            findings.extend(origin::judge(&changed, self.store, &self.options.home));
+            for finding in findings {
                 (self.tell)(Message::Alert(Box::new(finding)));
             }
         }

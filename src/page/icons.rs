@@ -30,7 +30,7 @@ const SIGNS: [(&str, &str); 17] = [
     ),
 ];
 
-const MODULES: [(&str, &str); 22] = [
+const MODULES: [(&str, &str); 27] = [
     (
         "watchman",
         r#"<path d="M19 9.9A7.6 7.6 0 1 1 14.1 5"/><circle class="lit" cx="18.3" cy="5.7" r="2.7" stroke="none"/>"#,
@@ -114,6 +114,26 @@ const MODULES: [(&str, &str); 22] = [
     (
         "login",
         r#"<path d="M7.3 6.7a7.7 7.7 0 1 0 9.4 0"/><path d="M12 3.2v7.3"/><circle class="lit" cx="12" cy="13.7" r="2.2" stroke="none"/>"#,
+    ),
+    (
+        "journal",
+        r#"<path d="M7 3.5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M3.2 8.2h3.4M3.2 12h3.4M3.2 15.8h3.4"/><path class="lit" d="M10.8 3.5h4.7v7.4l-2.35-2-2.35 2z"/>"#,
+    ),
+    (
+        "help",
+        r#"<path d="M5.85 5.85l3.7 3.7M14.45 14.45l3.7 3.7M18.15 5.85l-3.7 3.7M9.55 14.45l-3.7 3.7"/><circle cx="12" cy="12" r="8.7"/><circle class="lit" cx="12" cy="12" r="3.5"/>"#,
+    ),
+    (
+        "traps",
+        r#"<path d="M4.5 11.5v-5.5a2.2 2.2 0 0 1 2.2-2.2h10.6a2.2 2.2 0 0 1 2.2 2.2v5.5M10.5 7.7h3"/><rect class="lit" x="3" y="11.5" width="18" height="8.7" rx="2.2"/><path d="M10.2 15.8h3.6"/>"#,
+    ),
+    (
+        "sites",
+        r#"<rect x="3" y="4.2" width="18" height="15.6" rx="2.4"/><path d="M3 8.6h18M6 6.4v.01M8.3 6.4v.01"/><path class="lit" d="M12 10.8l3.7 6.2H8.3z"/>"#,
+    ),
+    (
+        "download",
+        r#"<path d="M12 3.6v10.2M7.9 9.9l4.1 4.1 4.1-4.1"/><rect class="lit" x="3.6" y="16.6" width="16.8" height="3.9" rx="1.95"/>"#,
     ),
     ("access", r#"<circle class="lit" cx="7.8" cy="12" r="4.3"/><path d="M12.1 12h9.1v3.2M17.3 12v2.7M7.8 12v.01"/>"#),
 ];

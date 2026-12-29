@@ -12,8 +12,9 @@ pub const NAME: &str = "settings";
 struct Setting {
     tool: &'static str,
     args: &'static [&'static str],
-    on: &'static str,
-    off: &'static str,
+    /// What the tool says when all is well, and when it is not.
+    on: &'static [&'static str],
+    off: &'static [&'static str],
     severity: Severity,
     /// None when System Settings cannot change it.
     pane: Option<Pane>,
@@ -23,12 +24,12 @@ struct Setting {
     step: (&'static str, &'static str),
 }
 
-const SETTINGS: [Setting; 4] = [
+const SETTINGS: [Setting; 7] = [
     Setting {
         tool: "/usr/libexec/ApplicationFirewall/socketfilterfw",
         args: &["--getglobalstate"],
-        on: "enabled",
-        off: "disabled",
+        on: &["enabled"],
+        off: &["disabled"],
         severity: Severity::Review,
         pane: Some(Pane::Firewall),
         label: ("Firewall", "Coupe-feu"),
@@ -42,8 +43,8 @@ const SETTINGS: [Setting; 4] = [
     Setting {
         tool: "/usr/bin/fdesetup",
         args: &["status"],
-        on: "FileVault is On",
-        off: "FileVault is Off",
+        on: &["FileVault is On"],
+        off: &["FileVault is Off"],
         severity: Severity::Review,
         pane: Some(Pane::FileVault),
         label: ("Disk encryption (FileVault)", "Chiffrement du disque (FileVault)"),
@@ -57,8 +58,8 @@ const SETTINGS: [Setting; 4] = [
     Setting {
         tool: "/usr/sbin/spctl",
         args: &["--status"],
-        on: "assessments enabled",
-        off: "assessments disabled",
+        on: &["assessments enabled"],
+        off: &["assessments disabled"],
         severity: Severity::Urgent,
         pane: Some(Pane::Security),
         label: ("App checks (Gatekeeper)", "Contrôle des apps (Gatekeeper)"),
@@ -72,8 +73,8 @@ const SETTINGS: [Setting; 4] = [
     Setting {
         tool: "/usr/bin/csrutil",
         args: &["status"],
-        on: "status: enabled",
-        off: "status: disabled",
+        on: &["status: enabled"],
+        off: &["status: disabled"],
         severity: Severity::Urgent,
         pane: None,
         label: ("System protection (SIP)", "Protection du système (SIP)"),
@@ -84,15 +85,72 @@ const SETTINGS: [Setting; 4] = [
             "Redémarrez en mode récupération, ouvrez-y le Terminal et tapez : csrutil enable",
         ),
     },
+    Setting {
+        tool: "/usr/sbin/sysadminctl",
+        args: &["-screenLock", "status"],
+        on: &["screenLock delay is"],
+        off: &["screenLock is off"],
+        severity: Severity::Review,
+        pane: Some(Pane::LockScreen),
+        label: ("Locked screen", "Écran verrouillé"),
+        detail: ("Asks for your password after a break", "Demande votre mot de passe après une pause"),
+        title: ("Your Mac opens again without a password", "Votre Mac se rouvre sans mot de passe"),
+        step: (
+            "Open System Settings, Lock Screen, and ask for the password at once.",
+            "Ouvrez Réglages Système, Écran verrouillé, et demandez le mot de passe immédiatement.",
+        ),
+    },
+    Setting {
+        tool: "/bin/launchctl",
+        args: &["print-disabled", "system"],
+        // Never turned on, macOS does not even name them.
+        on: &["disabled services"],
+        off: &[
+            "\"com.openssh.sshd\" => enabled",
+            "\"com.openssh.sshd\" => false",
+            "\"com.apple.screensharing\" => enabled",
+            "\"com.apple.screensharing\" => false",
+        ],
+        severity: Severity::Review,
+        pane: Some(Pane::Sharing),
+        label: ("Closed to remote control", "Fermé au contrôle à distance"),
+        detail: (
+            "Nobody opens a session from another computer",
+            "Personne n'ouvre de session depuis un autre ordinateur",
+        ),
+        title: ("This Mac can be controlled from another one", "Ce Mac peut être contrôlé depuis un autre"),
+        step: (
+            "If you do not use it, open System Settings, General, Sharing, and turn off Screen Sharing and Remote Login.",
+            "Si vous ne vous en servez pas, ouvrez Réglages Système, Général, Partage, et coupez Partage d'écran et Session à distance.",
+        ),
+    },
+    Setting {
+        tool: "/usr/bin/tmutil",
+        args: &["destinationinfo"],
+        on: &["Mount Point", "Kind"],
+        off: &["No destinations configured"],
+        severity: Severity::Info,
+        pane: Some(Pane::Backup),
+        label: ("Backup (Time Machine)", "Sauvegarde (Time Machine)"),
+        detail: ("Gives everything back after a theft or ransomware", "Rend tout après un vol ou un rançongiciel"),
+        title: ("No backup of this Mac is set up", "Aucune sauvegarde de ce Mac n'est réglée"),
+        step: (
+            "Plug in an external disk, then open System Settings, General, Time Machine. Unplug the disk between two backups.",
+            "Branchez un disque externe, puis ouvrez Réglages Système, Général, Time Machine. Débranchez le disque entre deux sauvegardes.",
+        ),
+    },
 ];
 
 impl Setting {
     /// An answer Ronde does not recognise is "unknown", never "on".
     fn read(&self) -> Result<Switch, String> {
         let answer = mac::run(self.tool, self.args)?;
-        match (answer.contains(self.on), answer.contains(self.off)) {
+        let has = |signs: &[&str]| signs.iter().any(|sign| answer.contains(sign));
+        // A thing that is merely advised is never shown as a protection that failed.
+        let off = if self.severity == Severity::Info { Switch::Optional } else { Switch::Off };
+        match (has(self.on), has(self.off)) {
+            (_, true) => Ok(off),
             (true, false) => Ok(Switch::On),
-            (false, true) => Ok(Switch::Off),
             _ => Err(format!("{}: {}", self.tool, crate::text::clip(answer.trim(), 200))),
         }
     }
@@ -110,8 +168,17 @@ impl Setting {
             evidence: vec![evidence("Asked to", "Demandé à", self.tool)],
             links: Vec::new(),
             ai: AiAnswer::None,
-            actions: self.pane.map(Action::Open).into_iter().collect(),
+            actions: self.pane.map(Action::Open).into_iter().chain(self.trust()).collect(),
         }
+    }
+
+    /// What its owner may want on purpose. A protection of macOS itself is never one of them.
+    fn trust_id(&self) -> Option<String> {
+        matches!(self.pane, Some(Pane::Sharing | Pane::Backup)).then(|| format!("setting {}", self.label.0))
+    }
+
+    fn trust(&self) -> Option<Action> {
+        self.trust_id().map(|id| Action::Trust(vec![id]))
     }
 }
 
@@ -148,15 +215,20 @@ pub fn check(scene: &Scene) -> Report {
             problems.push(problem);
             Switch::Unknown
         });
-        if state == Switch::Off {
+        let is_wanted = setting.trust_id().is_some_and(|id| scene.is_trusted(&id));
+        if matches!(state, Switch::Off | Switch::Optional) && !is_wanted {
             report.findings.push(setting.finding());
         }
         report.protections.push(Protection {
             label: both(setting.label.0, setting.label.1),
             detail: both(setting.detail.0, setting.detail.1),
-            state,
+            state: if is_wanted && state == Switch::Off { Switch::Optional } else { state },
             pane: setting.pane,
         });
+    }
+    let login = mac::read_plist("/Library/Preferences/com.apple.loginwindow.plist");
+    if login.is_some_and(|login| login.contains_key("autoLoginUser")) {
+        report.findings.push(opens_alone());
     }
 
     let globals = mac::read_plist(scene.home.join("Library/Preferences/.GlobalPreferences.plist"));
@@ -250,6 +322,28 @@ fn waiting_update(updates: &plist::Dictionary) -> Option<Finding> {
     })
 }
 
+fn opens_alone() -> Finding {
+    Finding {
+        severity: Severity::Review,
+        area: Area::System,
+        check: NAME,
+        title: both("Your Mac opens your session by itself", "Votre Mac ouvre votre session tout seul"),
+        summary: both("Without a password when it starts", "Sans mot de passe au démarrage"),
+        meaning: both(
+            "Whoever turns it on is at once in your files, your mail and your passwords.",
+            "Celui qui l'allume est aussitôt dans vos fichiers, vos e-mails et vos mots de passe.",
+        ),
+        steps: vec![both(
+            "Open System Settings, Users & Groups, and turn automatic login off.",
+            "Ouvrez Réglages Système, Utilisateurs et groupes, et désactivez l'ouverture de session automatique.",
+        )],
+        evidence: Vec::new(),
+        links: Vec::new(),
+        ai: AiAnswer::None,
+        actions: vec![Action::Open(Pane::Users)],
+    }
+}
+
 fn security_updates_off() -> Finding {
     Finding {
         severity: Severity::Review,
@@ -319,8 +413,15 @@ mod tests {
 
     #[test]
     fn an_answer_nobody_expected_is_unknown() {
-        let odd = Setting { tool: "/bin/echo", args: &["hello"], ..SETTINGS[0] };
-        assert!(odd.read().is_err());
+        let odd = |answer: &'static [&'static str], setting: usize| {
+            Setting { tool: "/bin/echo", args: answer, ..SETTINGS[setting] }.read()
+        };
+        assert!(odd(&["hello"], 0).is_err());
+        let remote = |state| odd(state, 5).unwrap();
+        assert_eq!(remote(&["disabled services = {}"]), Switch::On);
+        assert_eq!(remote(&["disabled services = { \"com.openssh.sshd\" => disabled }"]), Switch::On);
+        assert_eq!(remote(&["disabled services = { \"com.openssh.sshd\" => enabled }"]), Switch::Off);
+        assert_eq!(odd(&["tmutil: No destinations configured."], 6), Ok(Switch::Optional));
         let replaced = Setting { tool: "/usr/local/bin/csrutil", ..SETTINGS[3] };
         assert!(replaced.read().unwrap_err().contains("not part of macOS"));
     }

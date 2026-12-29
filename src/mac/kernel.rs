@@ -1,6 +1,6 @@
 //! Running programs, their open ports and files, read straight from the macOS kernel.
 //!
-//! Only this file and `compression.rs` have `unsafe` code. Each block calls one system function with a buffer
+//! Only the files of this folder have `unsafe` code. Each block calls one system function with a buffer
 //! this file owns, and trusts only the length the kernel returned.
 use serde::{Deserialize, Serialize};
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
@@ -268,6 +268,15 @@ fn status(pid: i32) -> Option<u32> {
     description(pid).map(|info| info.pbi_status)
 }
 
+/// What followed programs did.
+#[derive(Debug, Default)]
+pub struct News {
+    /// One of them started another program.
+    pub has_births: bool,
+    /// Those that became another program.
+    pub changed: Vec<i32>,
+}
+
 /// Wakes up as soon as a followed program starts another one, becomes another one, or ends.
 pub struct Births {
     queue: OwnedFd,
@@ -303,8 +312,8 @@ impl Births {
         result == 0
     }
 
-    /// Waits for news, but never longer than asked. Returns the programs that became another one.
-    pub fn wait(&self, longest: Duration) -> Vec<i32> {
+    /// Waits for news, but never longer than asked.
+    pub fn wait(&self, longest: Duration) -> News {
         const MOST: usize = 64;
         let mut events = [const { MaybeUninit::<libc::kevent>::zeroed() }; MOST];
         let limit = libc::timespec {
@@ -317,12 +326,16 @@ impl Births {
             libc::kevent(self.queue.as_raw_fd(), std::ptr::null(), 0, room, MOST as c_int, &raw const limit)
         };
         let count = usize::try_from(count).unwrap_or(0);
-        let changed = events.iter().take(count).filter_map(|event| {
+        let mut news = News::default();
+        for event in events.iter().take(count) {
             // SAFETY: the kernel filled the first `count` events, which are made of plain numbers.
             let event = unsafe { event.assume_init_read() };
-            (event.fflags & libc::NOTE_EXEC != 0).then(|| i32::try_from(event.ident).ok()).flatten()
-        });
-        changed.collect()
+            news.has_births |= event.fflags & libc::NOTE_FORK != 0;
+            if event.fflags & libc::NOTE_EXEC != 0 {
+                news.changed.extend(i32::try_from(event.ident));
+            }
+        }
+        news
     }
 }
 
@@ -345,6 +358,23 @@ pub fn confine(writable: &[PathBuf]) -> Result<(), String> {
         profile += &format!("(allow file-write* (prefix {}))", quoted(&path)?);
     }
     close_in(profile)
+}
+
+/// The same for the process that reads the list of dangerous sites. It may open encrypted connections, verify
+/// their certificates, and write that one file. The files of the owner are out of its reach.
+pub fn confine_reader(file: &Path) -> Result<(), String> {
+    let folder = file.parent().and_then(|folder| folder.canonicalize().ok()).ok_or("no folder")?;
+    let home = super::home().canonicalize().map_err(|error| error.to_string())?;
+    let (file, home) = (quoted(&folder.join(file.file_name().ok_or("no name")?))?, quoted(&home)?);
+    close_in(format!(
+        "{CLOSED}(allow file-write* (prefix {file}))\
+         (deny file-read* (subpath {home}) (subpath \"/Users\") (subpath \"/Volumes\"))(allow file-read* (prefix {file}))\
+         (allow file-read-metadata)\
+         (allow network-outbound (remote tcp \"*:443\") (remote udp \"*:443\")\
+          (literal \"/private/var/run/mDNSResponder\"))\
+         (allow mach-lookup (global-name \"com.apple.trustd.agent\")\
+          (global-name \"com.apple.SystemConfiguration.DNSConfiguration\"))"
+    ))
 }
 
 /// The same for ClamAV's updater, which this process is about to become. It may also ask for addresses,
@@ -468,6 +498,57 @@ impl Run {
         // SAFETY: same as above.
         if unsafe { libc::kill(self.pid, signal) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
+}
+
+/// Does `farewell` before a polite end: Control-C, the end of the session, or macOS stopping the app.
+/// To be called before any other thread starts, because each thread keeps the rules of its parent.
+pub fn before_leaving(farewell: impl FnOnce() + Send + 'static) {
+    let mut signals = MaybeUninit::<libc::sigset_t>::zeroed();
+    // SAFETY: `signals` is valid for writes, and emptied before it is read.
+    let signals = unsafe {
+        libc::sigemptyset(signals.as_mut_ptr());
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            libc::sigaddset(signals.as_mut_ptr(), signal);
+        }
+        signals.assume_init()
+    };
+    // SAFETY: reads `signals`, and asks for nothing back.
+    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &raw const signals, std::ptr::null_mut()) };
+    std::thread::spawn(move || {
+        let mut signal = 0;
+        // SAFETY: both live as long as the call.
+        if unsafe { libc::sigwait(&raw const signals, &raw mut signal) } != 0 {
+            return;
+        }
+        farewell();
+        // The end that was asked for, as if nobody had waited: macOS must know why Ronde left.
+        // SAFETY: gives this thread its usual rules back, then sends it a signal that ends this process.
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const signals, std::ptr::null_mut());
+            libc::raise(signal);
+        }
+    });
+}
+
+/// Makes a pipe with a name. Whoever opens one waits until somebody opens the other end.
+pub fn make_pipe(path: &Path) -> io::Result<()> {
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` ends with a zero byte. Only the owner may open the pipe.
+    if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// A note macOS or a program attached to a file. Hostile content. `None` when there is none, or a very long one.
+pub fn attribute(path: &Path, name: &CStr) -> Option<Vec<u8>> {
+    const LARGEST: usize = 64 * 1024;
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut note = vec![0_u8; LARGEST];
+    // SAFETY: both names end with a zero byte, and `note` is valid for writes of its own length.
+    let length = unsafe {
+        let room = note.as_mut_ptr().cast::<c_void>();
+        libc::getxattr(path.as_ptr(), name.as_ptr(), room, LARGEST, 0, libc::XATTR_NOFOLLOW)
+    };
+    note.truncate(usize::try_from(length).ok()?);
+    Some(note)
 }
 
 /// Bytes an ordinary program can still write on the disk that holds this folder.

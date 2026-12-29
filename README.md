@@ -29,7 +29,7 @@ A free antivirus for the Mac, in one Rust program. It looks for viruses, ransomw
 |---|---|---|
 | <img src="assets/module-files.svg" width="40" alt=""> | **Is one of your files dangerous?** | Downloads, Desktop, startup folders and apps, even inside archives, disk images and installers. Documents that someone locked to ask for money. |
 | <img src="assets/module-programs.svg" width="40" alt=""> | **Is a program doing something it should not?** | Who made each program, what starts with your Mac, ads forced on your browser, programs your network can reach. |
-| <img src="assets/module-system.svg" width="40" alt=""> | **Is this Mac properly locked?** | Firewall, disk encryption, Gatekeeper, SIP, Lockdown Mode, waiting updates. |
+| <img src="assets/module-system.svg" width="40" alt=""> | **Is this Mac properly locked?** | Firewall, disk encryption, Gatekeeper, SIP, locked screen, control from another computer, backup, waiting updates. |
 | <img src="assets/module-spyware.svg" width="40" alt=""> | **Is someone spying on you?** | Crashes of the programs that read your messages, added certificates, public lists of Pegasus and similar. |
 
 When a check could not finish, Ronde says “Not checked”. It never says “clean” instead.
@@ -40,13 +40,23 @@ When a check could not finish, Ronde says “Not checked”. It never says “cl
 
 **The live watch** reads each file as it lands and judges each program as it starts. Known malware goes to quarantine. A program that locks your documents, shows a fake password window, reads the passwords of several browsers or mines in secret is paused, with everything it started. You decide what comes next.
 
+**Traps for password thieves.** Ronde puts empty drawers where thieves always look, under the name of up to seven wallets and browsers you do not have. No honest program needs them. macOS holds whoever opens one until Ronde answers, and the thief is paused before it could send anything away. The traps use no processor time, and leave when you quit Ronde.
+
+**One doubtful act is reported, several in a row are stopped.** A script that takes away a warning of macOS may be an installer. The same script hiding its commands and sending a file away is an attack.
+
+**Dangerous sites.** Once a day Ronde gets [HaGeZi's public list](https://github.com/hagezi/dns-blocklists) of about 900,000 sites and servers, whole, and compares on your Mac where your downloads come from. Nobody learns what you downloaded.
+
+**New versions.** Once a day Ronde reads its latest version number at GitHub, and tells you when there is a newer one. It never downloads or installs anything by itself.
+
+The journal shows what is in quarantine and what was stopped, day by day. “Been hacked?” says what to do after a theft, in the right order.
+
 With safe copies turned on, documents damaged by ransomware are given back in a new folder.
 
 <img src="assets/module-network.svg" width="40" align="left" alt="">
 
 **Connections** shows who your Mac is talking to. Turn the filter on, and a new program has to ask before it goes online. Its engine is [LuLu](https://objective-see.org/products/lulu.html) by Objective-See, included exactly as its author signed it.
 
-<p align="center"><img src="assets/screens.webp" width="100%" alt="Two screens of Ronde with invented data. A finding, with what it means and what to do. The list of programs that use the internet."></p>
+<p align="center"><img src="assets/screens.webp" width="100%" alt="Two screens of Ronde with invented data. A finding, with what it means and what to do. The journal, with a file in quarantine and a thief caught by a trap."></p>
 
 <p align="center"><sub>The app's own pages, with invented data.</sub></p>
 
@@ -82,6 +92,8 @@ Ronde reads with every core, ClamAV's command with one. The files are harmless, 
 - Malware running under your name could stop Ronde itself. Only a system extension approved by Apple is protected from this.
 - Ransomware that keeps the start of each file intact, or works slower than five documents in ten seconds, is not noticed live.
 - It does not read the whole disk, nor attachments kept inside Mail or Messages. Of photos and videos it reads the first megabyte. Files over 128 MB, archives locked with a password and disk images inside other ones are counted as skipped.
+- A trap only catches a thief that opens it. One that knows exactly which app it wants, and takes only that, passes beside.
+- A site that is on no list yet is not recognised, and Ronde does not block web pages in your browser. Only the origin of downloads and the commands of scripts are compared.
 - It speaks English and French only.
 
 [SECURITY.md](SECURITY.md) says how it is built, and what it does not protect.
@@ -94,11 +106,11 @@ You need a Mac with an Apple chip and macOS 14 or later. The whole app has only 
 2. The first time, macOS says that it cannot check the app, because Apple charges for that check and I have not paid for it. Open *System Settings*, *Privacy & Security*, and choose *Open Anyway*. If you prefer not to, [build it yourself](#build-and-test).
 3. For many more malware descriptions, add ClamAV's free lists with [Homebrew](https://brew.sh): `brew install clamav`. Ronde then gets them, and looks for new ones every four hours. If a connection filter asks about `freshclam`, ClamAV's updater, allow it.
 
-macOS may ask again for access to your folders after each new version, for the same reason as in step 2.
+To update it: download the new version and drag it to Applications, over the old one. Your settings, your journal and the quarantine stay. macOS may ask again for access to your folders, for the same reason as in step 2.
 
 New to this? Read [Do Macs need antivirus software?](https://taha-mesbahi.github.io/ronde/do-macs-need-antivirus/), [How to check a Mac for viruses, for free](https://taha-mesbahi.github.io/ronde/check-mac-for-viruses/) and [ClamAV on a Mac](https://taha-mesbahi.github.io/ronde/clamav-mac/).
 
-To remove it: turn off *Open with your Mac* in Settings, uninstall the filter from LuLu's own menu if you turned it on, then put the app in the Trash.
+To remove it: turn off *Open with your Mac* in Settings, uninstall the filter from LuLu's own menu if you turned it on, quit Ronde, which takes its traps away, then put the app in the Trash.
 
 ## Command line
 
@@ -109,7 +121,8 @@ ronde round           # check this Mac and write a report
 ronde scan PATH       # look for malware in one file, folder or disk
 ronde watch [FOLDER]  # live watch in the terminal
 ronde import PATH     # add spyware lists: a .stix2 file or a folder of them
-ronde update          # get ClamAV's new malware lists now; the app does it by itself
+ronde update          # get the new lists now, and look for a newer Ronde; the app does it by itself
+ronde journal         # what the live watch stopped or noticed, one JSON object per line
 ronde accept          # trust the new programs and ports; never silences anything urgent
 ronde test-ai         # count how often your local AI can be fooled
 ronde sample          # a report with invented data
@@ -141,6 +154,6 @@ Quit Ronde before the tests: they play harmless thieves, and it would catch them
 
 ## Credits
 
-Built on [YARA-X](https://github.com/VirusTotal/yara-x) by VirusTotal, [LuLu](https://github.com/objective-see/LuLu) by Patrick Wardle and Objective-See, the lists of [ClamAV](https://www.clamav.net) by Cisco Talos, and Apple's XProtect rules. The website uses the [Readex Pro](https://github.com/ThomasJockin/readexpro) typeface. Not connected with any of them. The Rust libraries inside, and their licences, are in [embedded/LIBRARIES.txt](embedded/LIBRARIES.txt).
+Built on [YARA-X](https://github.com/VirusTotal/yara-x) by VirusTotal, [LuLu](https://github.com/objective-see/LuLu) by Patrick Wardle and Objective-See, the lists of [ClamAV](https://www.clamav.net) by Cisco Talos, the list of dangerous sites of [HaGeZi](https://github.com/hagezi/dns-blocklists), and Apple's XProtect rules. The idea of false passwords as a trap comes from [a better antivirus](https://github.com/vulnix0x4/a-better-antivirus). The website uses the [Readex Pro](https://github.com/ThomasJockin/readexpro) typeface. Not connected with any of them. The Rust libraries inside, and their licences, are in [embedded/LIBRARIES.txt](embedded/LIBRARIES.txt).
 
 Made by [Taha Mesbahi](https://github.com/taha-mesbahi). Ronde is free software under the [GPL-3.0](LICENSE), with no warranty. If you pass on a version, changed or not, pass on its source code under the same licence.

@@ -246,6 +246,11 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .detail h3 { margin: 26px 0 5px; }
 .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .back { display: none; }
+.up { display: inline-flex; align-items: center; gap: 2px; margin-left: -5px; text-decoration: none; }
+.up:hover { text-decoration: underline; }
+.up .icon { width: 1.15rem; height: 1.15rem; }
+.newer { margin-top: 14px; }
+.newer .button .icon { margin: 0 -4px 0 6px; }
 .steps { counter-reset: step; display: grid; gap: 9px; max-width: 68ch; }
 .steps li { counter-increment: step; position: relative; padding-left: 32px; }
 .steps li::before {
@@ -364,6 +369,28 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .contact-more { display: grid; gap: 10px; padding: 2px 16px 16px 58px; }
 .contact-more .actions { display: flex; }
 .contact-more .actions:empty { display: none; }
+.story { padding-left: calc(26px + 1.5rem); }
+.story dl { border-top: 1px solid var(--line); }
+.story dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.story dl > div:last-child { padding-bottom: 0; border: 0; }
+.story dt { color: var(--ink-2); font-size: 0.93rem; }
+.story dd { white-space: pre-wrap; }
+.view-journal .state { font-size: 0.93rem; }
+.title-link { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.title-link a { font-size: 0.93rem; font-weight: 500; letter-spacing: 0; }
+
+/* What to do after a theft: seven steps, one after the other. */
+.help { gap: 0; max-width: 720px; margin-top: 30px; }
+.help li { padding: 0 0 26px 54px; }
+.help li::before { width: 34px; height: 34px; line-height: 34px; font-size: 1rem; background: var(--tile); color: var(--accent); }
+.help li:not(:last-child)::after { content: ""; position: absolute; top: 40px; bottom: 6px; left: 16px; border-left: 2px solid var(--line); }
+.help h2 { padding-top: 4px; }
+.help p { margin-top: 3px; }
+.help .actions { margin-top: 12px; }
+.help .links { margin-top: 7px; }
+.help .links a { display: inline-flex; align-items: center; gap: 3px; }
+.help .links .icon { width: 1rem; height: 1rem; }
+
 .remotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 3px 16px; color: var(--ink-2); }
 .fold { margin-top: 34px; }
 .fold > summary { display: flex; align-items: center; gap: 7px; min-height: 36px; font-size: 1.07rem; font-weight: 650; list-style: none; cursor: pointer; }

@@ -11,6 +11,7 @@ use crate::lists::Update;
 use crate::quarantine::Isolated;
 use crate::round::{Action, Finding, Pane};
 use crate::text::{Both, both};
+use crate::version;
 use jiff::Timestamp;
 use maud::{Html, html};
 use std::path::{Path, PathBuf};
@@ -57,6 +58,9 @@ pub struct Switches {
     pub isolate: bool,
     pub copies: bool,
     pub lists: bool,
+    pub sites: bool,
+    pub updates: bool,
+    pub traps: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +78,14 @@ pub struct Desk {
     pub switches: Switches,
     /// The last search for new malware lists. `None` without ClamAV.
     pub lists: Option<Update>,
+    /// The same for the list of dangerous sites, and how many it holds.
+    pub sites: Update,
+    pub known_sites: usize,
+    /// The last search for a newer Ronde, and its number if there is one.
+    pub search: Update,
+    pub newer: Option<String>,
+    /// Traps that are set now.
+    pub traps: usize,
     pub filter: Filter,
     /// The first opening: the welcome is shown, and nothing runs until it ends.
     pub is_new: bool,
@@ -101,7 +113,7 @@ impl<'a> Page<'a> {
         both.get(self.lang()).trim().to_owned()
     }
 
-    fn ago(self, time: Timestamp) -> String {
+    pub(super) fn ago(self, time: Timestamp) -> String {
         let minutes = (Timestamp::now().as_second() - time.as_second()).max(0) / 60;
         let (en, fr) = match minutes {
             0 => ("just now".to_owned(), "à l'instant".to_owned()),
@@ -173,7 +185,7 @@ impl<'a> Page<'a> {
             ul.facts {
                 li { strong { (self.number(desk.judged)) } span { (self.say("programs judged", "programmes jugés")) } }
                 li { a href="#network" { strong { (self.number(active)) } span { (self.say("programs online now", "programmes en ligne")) } } }
-                li { a href="#quarantine" { strong { (self.number(desk.isolated.len())) } span { (self.say("files in quarantine", "fichiers en quarantaine")) } } }
+                li { a href="#journal" { strong { (self.number(desk.isolated.len())) } span { (self.say("files in quarantine", "fichiers en quarantaine")) } } }
                 @if desk.signatures > 0 {
                     li { strong { (self.number(desk.signatures)) } span { (self.say("malware descriptions", "menaces connues")) } }
                 }
@@ -191,35 +203,6 @@ impl<'a> Page<'a> {
         }
     }
 
-    pub fn journal(self) -> Html {
-        const SHOWN: usize = 6;
-        let Some(desk) = self.desk else { return html! {} };
-        html! {
-            section.block {
-                h2 { (self.say("Recent activity", "Activité récente")) }
-                @if desk.journal.is_empty() {
-                    p.quiet { (self.say("The live watch had nothing to stop yet.", "La surveillance n'a encore rien eu à arrêter.")) }
-                } @else {
-                    ul.group {
-                        @for incident in desk.journal.iter().rev().take(SHOWN) {
-                            @let finding = incident.finding(&desk.home);
-                            li.row data-keep=(incident.at) {
-                                span class={ "severity severity-" (super::overview::severity_icon(finding.severity)) } {
-                                    (icon(super::overview::severity_icon(finding.severity)))
-                                }
-                                span.row-text {
-                                    strong { (outside(finding.title.get(self.lang()))) }
-                                    span { (outside(finding.summary.get(self.lang()))) }
-                                }
-                                span.when { (self.ago(incident.at)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// Buttons for what Ronde can do about a finding. Only the app has them.
     pub fn finding_actions(self, place: usize, finding: &Finding) -> Html {
         let Some(desk) = self.desk else { return html! {} };
@@ -233,6 +216,7 @@ impl<'a> Page<'a> {
             Action::Isolate(..) => ("button-danger", self.say("Put in quarantine", "Mettre en quarantaine")),
             Action::Block(_) => ("button-danger", self.say("Block…", "Bloquer…")),
             Action::ShowQuarantine => ("button-main", self.say("See the quarantine", "Voir la quarantaine")),
+            Action::ShowHelp => ("", self.say("What should I do?", "Que dois-je faire ?")),
         };
         html! {
             @if !finding.actions.is_empty() {
@@ -420,49 +404,10 @@ impl<'a> Page<'a> {
         }
     }
 
-    pub fn quarantine(self) -> Html {
-        let Some(desk) = self.desk else { return html! {} };
-        html! {
-            (self.head("quarantine", self.words.quarantine, self.say(
-                        "Dangerous files wait here, unable to be opened. Nothing is deleted unless you ask.",
-                        "Les fichiers dangereux attendent ici, sans pouvoir être ouverts. Rien n'est supprimé sans votre accord.",
-            )))
-            @if desk.isolated.is_empty() {
-                div.empty {
-                    (icon("quarantine"))
-                    h2 { (self.say("The quarantine is empty", "La quarantaine est vide")) }
-                    p {
-                        (self.say(
-                            "Malware and adware that arrive in Downloads, on the Desktop or at startup are put here.",
-                            "Les logiciels malveillants et publiciels qui arrivent dans Téléchargements, sur le Bureau ou au démarrage sont placés ici.",
-                        ))
-                    }
-                }
-            } @else {
-                ul.group.block {
-                    @for file in desk.isolated.iter().rev() {
-                        li.row.row-top data-keep=(file.id) {
-                            span.severity.severity-urgent { (icon("urgent")) }
-                            span.row-text {
-                                strong { (outside(&file.original.file_name().unwrap_or_default().to_string_lossy())) }
-                                span { (outside(&file.threat)) " · " (self.ago(file.at)) }
-                                span { code { (outside(&shown(&file.original, &desk.home))) } }
-                            }
-                            span.row-actions {
-                                button.button type="button" data-do="restore" data-id=(file.id) { (self.say("Give back…", "Reprendre…")) }
-                                button.button.button-danger type="button" data-do="delete" data-id=(file.id) { (self.say("Delete…", "Supprimer…")) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     pub fn settings(self) -> Html {
         let Some(desk) = self.desk else { return html! {} };
         let on = desk.switches;
-        let row = |icon: &'static str, name: &str, label: &'static str, text: &'static str, value: bool| {
+        let row = |icon: &'static str, name: &str, label: &'static str, text: &str, value: bool| {
             html! {
                 li.row {
                     (tile(icon))
@@ -482,6 +427,8 @@ impl<'a> Page<'a> {
                         self.say("Otherwise Ronde only warns you.", "Sinon, Ronde vous prévient seulement."), on.pause))
                     (row("quarantine", "isolate", self.say("Put dangerous files in quarantine", "Mettre les fichiers dangereux en quarantaine"),
                         self.say("Malware and adware are moved as soon as they arrive. You can take them back.", "Les logiciels malveillants et publiciels sont écartés dès leur arrivée. Vous pouvez les reprendre."), on.isolate))
+                    (row("traps", "traps", self.say("Set traps for password thieves", "Poser des pièges à voleurs de mots de passe"),
+                        &self.traps_text(), on.traps))
                     (row("copies", "copies", self.say("Keep safe copies of documents", "Garder des copies saines des documents"),
                         self.say("Gives them back after ransomware. Uses disk space as documents change.", "Les rend après un rançongiciel. Utilise de l'espace disque quand les documents changent."), on.copies))
                 }
@@ -497,6 +444,7 @@ impl<'a> Page<'a> {
                         }
                     }
                     (self.clamav(desk))
+                    (self.sites(desk))
                 }
             }
             section.block {
@@ -504,6 +452,7 @@ impl<'a> Page<'a> {
                 ul.group {
                     (row("login", "login", self.say("Open with your Mac", "Ouvrir avec votre Mac"),
                         self.say("In the menu bar, without a window. macOS starts it again after a crash.", "Dans la barre des menus, sans fenêtre. macOS la relance après un plantage."), on.login))
+                    (self.updates(desk))
                     li.row {
                         (tile("access"))
                         span.row-text {
@@ -512,6 +461,110 @@ impl<'a> Page<'a> {
                         }
                         button.button type="button" data-do="pane" data-id="access" { (self.say("Open…", "Ouvrir…")) }
                     }
+                }
+            }
+        }
+    }
+
+    /// The welcome describes the traps before any is set.
+    pub(super) fn traps_text(self) -> String {
+        let text = self.say(
+            "Empty drawers, under the name of wallets and browsers you do not have. Whatever opens one is paused at once.",
+            "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas. Le programme qui en ouvre un est aussitôt mis en pause.",
+        );
+        match self.desk.map_or(0, |desk| desk.traps) {
+            0 => text.to_owned(),
+            set => format!(
+                "{text} {}",
+                both(format!("{set} set now."), format!("{set} posés en ce moment.")).get(self.lang())
+            ),
+        }
+    }
+
+    /// One list that comes from the internet, and when it last did.
+    fn list(
+        self,
+        (name, picture): (&str, &'static str),
+        on: bool,
+        update: &Update,
+        title: &'static str,
+        text: &Both,
+    ) -> Html {
+        let last = update.done.map(|done| self.ago(done));
+        let state = match (on, &update.problem, last) {
+            (false, ..) => {
+                self.say("Turned off: Ronde no longer looks.", "Éteint\u{A0}: Ronde ne cherche plus.").to_owned()
+            }
+            (_, Some(_), _) => self
+                .say(
+                    "The last try failed. Ronde tries again every half hour.",
+                    "Le dernier essai a échoué. Ronde réessaie toutes les demi-heures.",
+                )
+                .to_owned(),
+            (_, None, Some(last)) => both(format!("Up to date, checked {last}."), format!("À jour, vérifié {last}."))
+                .get(self.lang())
+                .to_owned(),
+            (_, None, None) => {
+                self.say("The first search is about to start.", "La première recherche va commencer.").to_owned()
+            }
+        };
+        html! {
+            li.row {
+                (tile(picture))
+                span.row-text {
+                    strong { (title) }
+                    span { (text.get(self.lang())) " " (state) }
+                    @if let (true, Some(problem)) = (on, &update.problem) { span { code { (outside(problem)) } } }
+                }
+                (self.switch_button(name, title, on))
+            }
+        }
+    }
+
+    /// The public list of dangerous sites. It comes whole, so nobody learns what this Mac looks for in it.
+    fn sites(self, desk: &Desk) -> Html {
+        let title = self.say("Recognise dangerous sites", "Reconnaître les sites dangereux");
+        let count = |words: &str| match desk.known_sites {
+            0 => String::new(),
+            known => format!(" {} {words}.", self.number(known)),
+        };
+        let text = both(
+            format!(
+                "Compares where your downloads come from with HaGeZi's free list, on this Mac.{}",
+                count("sites and servers known")
+            ),
+            format!(
+                "Compare l'origine de vos téléchargements avec la liste libre de HaGeZi, sur ce Mac.{}",
+                count("sites et serveurs connus")
+            ),
+        );
+        self.list(("sites", "sites"), desk.switches.sites, &desk.sites, title, &text)
+    }
+
+    /// Ronde only reads the number of its newest version. Its owner downloads it.
+    fn updates(self, desk: &Desk) -> Html {
+        let title = self.say("Tell me about new versions", "Me prévenir des nouvelles versions");
+        let text = both(
+            "Once a day, Ronde reads its latest version number at GitHub. It downloads nothing by itself.",
+            "Une fois par jour, Ronde lit son dernier numéro de version chez GitHub. Elle ne télécharge rien toute seule.",
+        );
+        self.list(("updates", "download"), desk.switches.updates, &desk.search, title, &text)
+    }
+
+    /// A newer Ronde, for whoever opens the app.
+    pub fn newer(self) -> Html {
+        let Some(newer) = self.desk.and_then(|desk| desk.newer.as_deref()) else { return html! {} };
+        let title = both(format!("Ronde {newer} is available"), format!("Ronde {newer} est disponible"));
+        html! {
+            div.group.newer {
+                div.row {
+                    (tile("download"))
+                    span.row-text {
+                        strong { (title.get(self.lang())) }
+                        span { (self.say("Download it and drag it to Applications. Your settings and your journal stay.",
+                            "Téléchargez-la et glissez-la dans Applications. Vos réglages et votre journal restent.")) }
+                    }
+                    a.button.button-main href=(version::PAGE) { (self.say("Download", "Télécharger")) (icon("outside")) }
                 }
             }
         }
@@ -537,53 +590,17 @@ impl<'a> Page<'a> {
                 }
             };
         };
-        let last = update.done.map(|done| self.ago(done));
-        let state = match (desk.switches.lists, &update.problem, last) {
-            (false, ..) => self
-                .say("Ronde no longer looks for new lists.", "Ronde ne cherche plus de nouvelles listes.")
-                .to_owned(),
-            (_, Some(_), _) => self
-                .say(
-                    "The last try failed. Ronde tries again every half hour.",
-                    "Le dernier essai a échoué. Ronde réessaie toutes les demi-heures.",
-                )
-                .to_owned(),
-            (_, None, Some(last)) => both(format!("Up to date, checked {last}."), format!("À jour, vérifié {last}."))
-                .get(self.lang())
-                .to_owned(),
-            (_, None, None) => {
-                self.say("The first search is about to start.", "La première recherche va commencer.").to_owned()
-            }
-        };
-        html! {
-            li.row {
-                (tile("search"))
-                span.row-text {
-                    strong { (title) }
-                    span {
-                        (self.say("Every four hours, ClamAV's own updater asks its servers. ", "Toutes les quatre heures, l'outil de ClamAV interroge ses serveurs. "))
-                        (state)
-                    }
-                    @if let (true, Some(problem)) = (desk.switches.lists, &update.problem) { span { code { (outside(problem)) } } }
-                }
-                (self.switch_button("lists", title, desk.switches.lists))
-            }
-        }
+        let text = both(
+            "Every four hours, ClamAV's own updater asks its servers.",
+            "Toutes les quatre heures, l'outil de ClamAV interroge ses serveurs.",
+        );
+        self.list(("lists", "search"), desk.switches.lists, update, title, &text)
     }
 
     pub fn pane_button(self, pane: Option<Pane>) -> Html {
-        let name = pane.map(|pane| match pane {
-            Pane::Firewall => "firewall",
-            Pane::FileVault => "filevault",
-            Pane::Security => "security",
-            Pane::Lockdown => "lockdown",
-            Pane::Updates => "updates",
-            Pane::LoginItems => "login",
-            Pane::FolderAccess => "access",
-        });
         html! {
-            @if let (Some(name), Some(_)) = (name, self.desk) {
-                button.button.button-small type="button" data-do="pane" data-id=(name) { (self.say("Open…", "Ouvrir…")) }
+            @if let (Some(pane), Some(_)) = (pane, self.desk) {
+                button.button.button-small type="button" data-do="pane" data-id=(pane.name()) { (self.say("Open…", "Ouvrir…")) }
             }
         }
     }

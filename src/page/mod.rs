@@ -7,7 +7,9 @@ mod checks;
 pub mod desk;
 mod emblem;
 mod findings;
+pub mod help;
 mod icons;
+mod journal;
 mod overview;
 mod welcome;
 pub mod why;
@@ -120,15 +122,17 @@ fn verdict_sign(verdict: Verdict) -> &'static str {
 }
 
 impl Page<'_> {
-    fn parts(self) -> [(&'static str, Html); 9] {
+    fn parts(self) -> [(&'static str, Html); 11] {
         [
             ("round-button", self.round_button()),
             ("verdict", self.verdict()),
             ("live", self.live()),
             ("route", self.route()),
+            ("newer", self.newer()),
+            ("latest", self.latest()),
             ("journal", self.journal()),
+            ("help", self.help()),
             ("network", self.network()),
-            ("quarantine", self.quarantine()),
             ("settings", self.settings()),
             ("choices", self.choices()),
         ]
@@ -168,8 +172,15 @@ impl Page<'_> {
         }
     }
 
+    /// Back to the screen that led here.
+    fn up(self) -> Html {
+        html! { @if self.desk.is_some() { a.up href="#about" { (icon("back")) (self.words.about) } } }
+    }
+
     fn shell(self, shown: bool) -> Html {
         let (words, code) = (self.words, self.lang().code());
+        // In the app, these screens are reached from “About Ronde”. A report has them in its sidebar.
+        let within_about = self.part("about");
         html! {
             div.app lang=(code) data-lang=(code) data-title=(words.page_title)
                 data-verdict=(self.look()) data-round=[self.round_mark()] hidden[!shown] {
@@ -189,14 +200,15 @@ impl Page<'_> {
                     main tabindex="-1" {
                         section.view.view-overview data-view="overview" { (self.overview()) }
                         section.view.view-findings data-view="findings" { (self.findings()) }
-                        section.view.view-engines data-view="engines" { (self.engines()) }
-                        section.view.view-ai-test data-view="ai-test" { (self.ai_test()) }
+                        section.view.view-engines data-view="engines" data-within=[within_about] { (self.up()) (self.engines()) }
+                        section.view.view-ai-test data-view="ai-test" data-within=[within_about] { (self.up()) (self.ai_test()) }
                         @if let Some(desk) = self.desk {
                             @if desk.is_new { section.view.view-welcome data-view="welcome" { (self.welcome()) } }
                             section.view.view-network data-view="network" id="part-network" { (self.network()) }
-                            section.view.view-quarantine data-view="quarantine" id="part-quarantine" { (self.quarantine()) }
+                            section.view.view-journal data-view="journal" id="part-journal" { (self.journal()) }
+                            section.view.view-help data-view="help" id="part-help" { (self.help()) }
                             section.view.view-settings data-view="settings" id="part-settings" { (self.settings()) }
-                            section.view.view-why data-view="why" { (self.why()) }
+                            section.view.view-why data-view="why" data-within=[within_about] { (self.up()) (self.why()) }
                             section.view.view-about data-view="about" { (self.about()) }
                         }
                     }
@@ -245,16 +257,20 @@ impl Page<'_> {
                         h2 { (words.protection) }
                         ul {
                             (link("#network", "network", words.network, 0, false))
-                            (link("#quarantine", "quarantine", words.quarantine, desk.isolated.len(), false))
-                            (link("#settings", "settings", words.settings, 0, false))
+                            (link("#journal", "journal", words.journal, desk.isolated.len(), false))
+                            (link("#help", "help", words.help, 0, false))
                         }
-                    }
-                    h2 { (words.how) }
-                    ul {
-                        @if self.desk.is_some() { (link("#why", "why", words.why, 0, false)) }
-                        (link("#engines", "engines", words.engines, 0, false))
-                        (link("#ai-test", "ai", words.ai_test, 0, false))
-                        @if self.desk.is_some() { (link("#about", "info", words.about, 0, false)) }
+                        h2 { "Ronde" }
+                        ul {
+                            (link("#settings", "settings", words.settings, 0, false))
+                            (link("#about", "info", words.about, 0, false))
+                        }
+                    } @else {
+                        h2 { (words.how) }
+                        ul {
+                            (link("#engines", "engines", words.engines, 0, false))
+                            (link("#ai-test", "ai", words.ai_test, 0, false))
+                        }
                     }
                 }
                 @if !round.checks.is_empty() {

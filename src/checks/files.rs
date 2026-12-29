@@ -4,7 +4,8 @@ use super::archive::{self, Budget};
 pub use super::clamav::CACHE as CLAMAV_CACHE;
 use super::clamav::ClamLists;
 use super::clean::{self, CleanFiles, Key, key};
-use super::{Report, Scene, counted, evidence, joined, shown};
+use super::{Report, Scene, counted, evidence, joined, origin, shown};
+use crate::lists::Source;
 use crate::mac;
 use crate::quarantine;
 use crate::round::{Action, AiAnswer, Area, Finding, Severity};
@@ -407,6 +408,7 @@ pub fn check(scene: &Scene) -> Report {
     };
     let threats = to_report(answer.threats, scene.store);
     let mut findings: Vec<Finding> = threats.iter().map(|found| finding(found, &scene.home)).collect();
+    findings.extend(origin::judge(&origin::downloads(&scene.home), scene.store, &scene.home));
     findings.extend(rules.lists_date.and_then(|date| old_lists(Timestamp::now().duration_since(date), scene.store)));
     Report {
         engine: rules.sources,
@@ -508,7 +510,7 @@ pub fn finding(found: &Match, home: &Path) -> Finding {
 /// ClamAV publishes new descriptions almost every day.
 fn old_lists(age: SignedDuration, store: &Store) -> Option<Finding> {
     let days = usize::try_from(age.as_hours() / 24).ok().filter(|days| *days > OLDEST_LISTS)?;
-    let problem = store.list_update().unwrap_or_default().problem;
+    let problem = store.list_update(Source::ClamAv).unwrap_or_default().problem;
     Some(Finding {
         severity: Severity::Review,
         area: Area::Files,

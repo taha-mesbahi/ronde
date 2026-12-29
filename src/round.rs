@@ -98,6 +98,29 @@ pub enum Pane {
     Updates,
     LoginItems,
     FolderAccess,
+    LockScreen,
+    Sharing,
+    Backup,
+    Users,
+}
+
+impl Pane {
+    /// Its name in the page, and in the orders the page sends.
+    pub fn name(self) -> &'static str {
+        match self {
+            Pane::Firewall => "firewall",
+            Pane::FileVault => "filevault",
+            Pane::Security => "security",
+            Pane::Lockdown => "lockdown",
+            Pane::Updates => "updates",
+            Pane::LoginItems => "login",
+            Pane::FolderAccess => "access",
+            Pane::LockScreen => "lock-screen",
+            Pane::Sharing => "sharing",
+            Pane::Backup => "backup",
+            Pane::Users => "users",
+        }
+    }
 }
 
 /// What a button of the app can do about a finding. Always chosen by Ronde's rules, never by an AI.
@@ -118,6 +141,8 @@ pub enum Action {
     /// Pause this program each time it starts.
     Block(PathBuf),
     ShowQuarantine,
+    /// What to do after a theft.
+    ShowHelp,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

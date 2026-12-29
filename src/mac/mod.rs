@@ -3,6 +3,8 @@ mod command;
 #[allow(unsafe_code)]
 mod compression;
 #[allow(unsafe_code)]
+mod download;
+#[allow(unsafe_code)]
 mod icons;
 #[allow(unsafe_code)]
 mod kernel;
@@ -13,11 +15,12 @@ mod startup;
 
 pub use command::{Child, run};
 pub use compression::unpack_lzfse;
+pub use download::download;
 pub use icons::icon_of;
 pub use kernel::{
-    Births, Listener, Process, Remote, Run, bytes_written, command_line, confine, confine_updater, connections,
-    files_being_written, files_named, files_open, forced_libraries, free_space, give_way, listeners, path_of, pids,
-    release_memory, running,
+    Births, Listener, News, Process, Remote, Run, attribute, before_leaving, bytes_written, command_line, confine,
+    confine_reader, confine_updater, connections, files_being_written, files_named, files_open, forced_libraries,
+    free_space, give_way, listeners, make_pipe, path_of, pids, release_memory, running,
 };
 pub use signature::{Signature, is_made_by};
 pub use startup::{StartupItem, startup_folders, startup_items};

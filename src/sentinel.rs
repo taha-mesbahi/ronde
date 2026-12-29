@@ -2,14 +2,16 @@
 //!
 //! Apple only lets approved vendors see a program before it runs. Ronde asks the kernel to be woken up
 //! each time a program starts another one instead. It sleeps in between, which costs nothing.
-use crate::checks::behaviour::{self, Behaviour};
+use crate::checks::behaviour::{self, Behaviour, Pipe};
 use crate::checks::clean::{Key, key};
 use crate::checks::programs::is_odd_place;
-use crate::incident::{Incident, Kind, stop};
-use crate::mac::{self, Births, Remote, Run, Signature};
+use crate::incident::{Alarm, Culprit, Incident, Kind};
+use crate::mac::{self, Births, News, Remote, Run, Signature};
 use crate::network::{self, Network, Servers, is_internet};
-use crate::store::Store;
+use crate::sites::{self, Sites};
+use crate::store::{Store, read_untrusted};
 use crate::text::clip;
+use crate::traps;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,14 +21,18 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Without news, programs that just started are looked at again this often, and the list of programs
-/// is checked at the slower pace.
+/// Without the help of the kernel, the list of programs is read this often.
 const TICK: Duration = Duration::from_millis(100);
+/// With its help, it is still read again at this pace, in case some news was lost.
 const SLOW_TICK: Duration = Duration::from_secs(1);
 /// A program often changes, or opens what it came for, just after it started.
 const YOUNG: Duration = Duration::from_secs(20);
 const FILES_LOOK: Duration = Duration::from_millis(300);
 const NETWORK_LOOK: Duration = Duration::from_secs(5);
+/// Doubtful acts of one script count together during this time.
+const CHAIN: Duration = Duration::from_secs(600);
+/// A longer script is not read.
+const LONGEST_SCRIPT: u64 = 64 * 1024;
 
 /// Shared between the live watch and the app.
 #[derive(Default)]
@@ -38,6 +44,8 @@ pub struct Live {
     /// Programs the owner does not want to run.
     pub blocked: Mutex<BTreeSet<PathBuf>>,
     has_new_blocks: AtomicBool,
+    /// Folders of the traps that are set.
+    pub traps: Mutex<Vec<PathBuf>>,
     /// How many programs were judged since the start.
     pub judged: AtomicUsize,
 }
@@ -67,12 +75,37 @@ impl Live {
     }
 }
 
+/// One of the runs of this program.
+fn run_of(program: &Path) -> Option<Run> {
+    mac::pids().into_iter().filter(|pid| mac::path_of(*pid).as_deref() == Some(program)).find_map(Run::of)
+}
+
 /// Lets a program that is no longer blocked continue, with everything inside it.
 pub fn resume(program: &Path) {
     let inside = mac::pids().into_iter().filter(|pid| mac::path_of(*pid).is_some_and(|path| path.starts_with(program)));
     for run in inside.filter_map(Run::of).filter(|run| run.is_paused()) {
         // Fails only when it ended meanwhile.
         let _ = run.resume();
+    }
+}
+
+/// Something to do regularly, starting now.
+struct Pace {
+    every: Duration,
+    last: Option<Instant>,
+}
+
+impl Pace {
+    fn new(every: Duration) -> Pace {
+        Pace { every, last: None }
+    }
+
+    fn is_due(&mut self) -> bool {
+        let is_due = self.last.is_none_or(|last| last.elapsed() >= self.every);
+        if is_due {
+            self.last = Some(Instant::now());
+        }
+        is_due
     }
 }
 
@@ -83,13 +116,18 @@ struct Newcomer {
 }
 
 pub struct Sentinel<'a> {
-    pub store: &'a Store,
+    pub alarm: &'a Alarm<'a>,
     pub live: &'a Live,
     pub home: &'a Path,
-    pub may_pause: bool,
     /// Programs whose file has to be compared with known malware.
     pub launched: Sender<(Run, PathBuf)>,
-    pub report: &'a (dyn Fn(Incident) + Sync),
+}
+
+/// One thing a group of programs did.
+struct Act {
+    at: Instant,
+    behaviour: Behaviour,
+    details: Vec<String>,
 }
 
 /// What the sentinel remembers while it stands guard.
@@ -100,7 +138,10 @@ struct Memory {
     /// Whose secrets each group of programs opened, and where.
     secrets: HashMap<i32, BTreeMap<&'static str, PathBuf>>,
     signatures: HashMap<PathBuf, (Option<Key>, Signature)>,
-    told: HashSet<(Behaviour, i32)>,
+    /// What each group of programs did, in order.
+    acts: HashMap<i32, Vec<Act>>,
+    /// Which halves of “decode, then run” each group of programs has started.
+    pipes: HashMap<i32, HashSet<Pipe>>,
 }
 
 impl Memory {
@@ -121,7 +162,6 @@ impl Sentinel<'_> {
     /// Runs until `over`, or until the watch is stopped.
     pub fn stand(self, over: &AtomicBool) {
         let mut memory = Memory { pids: mac::pids().into_iter().collect(), ..Memory::default() };
-        let (mut last_files, mut last_network) = (Instant::now(), None::<Instant>);
         // Without this help from the kernel, the regular looks still see all but the briefest programs.
         let births = Births::new().ok();
         if let Some(births) = &births {
@@ -129,27 +169,29 @@ impl Sentinel<'_> {
                 births.follow(*pid);
             }
         }
+        // The first look at the list comes at once: others may have started meanwhile.
+        let (mut roll_call, mut files, mut network) =
+            (Pace::new(SLOW_TICK), Pace::new(FILES_LOOK), Pace::new(NETWORK_LOOK));
         while !over.load(Ordering::Relaxed) && !self.live.is_stopping() {
-            let longest = if memory.young.is_empty() { SLOW_TICK } else { TICK };
-            let changed = match &births {
-                Some(births) => births.wait(longest),
+            let news = match &births {
+                Some(births) => births.wait(if memory.young.is_empty() { SLOW_TICK } else { FILES_LOOK }),
                 None => {
                     thread::sleep(TICK);
-                    Vec::new()
+                    News { has_births: true, ..News::default() }
                 }
             };
             if self.live.has_new_blocks.swap(false, Ordering::Relaxed) {
                 self.pause_blocked(&memory.pids);
             }
-            changed.into_iter().for_each(|pid| self.meet(pid, &mut memory));
-            self.meet_new(births.as_ref(), &mut memory);
-            self.look_again(&mut memory, last_files.elapsed() >= FILES_LOOK);
-            if last_files.elapsed() >= FILES_LOOK {
-                last_files = Instant::now();
+            news.changed.into_iter().for_each(|pid| self.meet(pid, &mut memory));
+            if roll_call.is_due() || news.has_births {
+                self.meet_new(births.as_ref(), &mut memory);
             }
-            if last_network.is_none_or(|last| last.elapsed() >= NETWORK_LOOK) {
+            if files.is_due() {
+                self.look_again(&mut memory);
+            }
+            if network.is_due() {
                 self.look_outside(&mut memory);
-                last_network = Some(Instant::now());
             }
         }
     }
@@ -176,7 +218,7 @@ impl Sentinel<'_> {
             if let Some(path) = mac::path_of(*pid).filter(|path| self.live.blocks(path))
                 && let Some(run) = Run::of(*pid).filter(|run| !run.is_paused())
             {
-                self.tell(Behaviour::Blocked, run, vec![path.display().to_string()], true);
+                self.alarm.tell(Behaviour::Blocked, run, vec![path.display().to_string()], true);
             }
         }
     }
@@ -186,13 +228,10 @@ impl Sentinel<'_> {
         let (Some(run), Some(path)) = (Run::of(pid), mac::path_of(pid)) else { return };
         self.live.judged.fetch_add(1, Ordering::Relaxed);
         if self.live.blocks(&path) {
-            self.tell(Behaviour::Blocked, run, vec![path.display().to_string()], true);
+            self.alarm.tell(Behaviour::Blocked, run, vec![path.display().to_string()], true);
         }
-        let command = mac::command_line(pid);
-        if let Some(behaviour) = behaviour::judge_command(&path, &command) {
-            let line = clip(&format!("{} {}", path.display(), command.join(" ")), 1_000);
-            self.accuse(behaviour, run, vec![line], behaviour.is_paused(), memory);
-        }
+        let named = mac::files_named(pid);
+        self.judge_command(run, &path, &named, memory);
         if !mac::is_sealed(&path) {
             let libraries = mac::forced_libraries(pid);
             if behaviour::is_injected(&libraries, self.home) {
@@ -204,12 +243,48 @@ impl Sentinel<'_> {
         }
         let newcomer = Newcomer { run, path, since: Instant::now() };
         // `cp` and its like name what they take, and are gone a moment later.
-        self.look_at_files(&newcomer, mac::files_named(pid), memory);
+        self.look_at_files(&newcomer, named, memory);
         memory.young.insert(pid, newcomer);
     }
 
+    /// Judges what this program was asked to do.
+    fn judge_command(&self, run: Run, path: &Path, named: &[PathBuf], memory: &mut Memory) {
+        let command = mac::command_line(run.pid);
+        let line = || vec![clip(&format!("{} {}", path.display(), command.join(" ")), 1_000)];
+        let accused = behaviour::judge_command(path, &command, self.home).or_else(|| {
+            // The words may be in a file instead.
+            let script = behaviour::is_script_reader(path).then(|| named.iter().find(|file| file.is_file()))??;
+            let script = String::from_utf8(read_untrusted(script, LONGEST_SCRIPT).ok()?).ok()?;
+            behaviour::judge_command(path, &[script], self.home)
+        });
+        if let Some(behaviour) = accused {
+            self.accuse(behaviour, run, line(), behaviour.is_paused(), memory);
+        }
+        if behaviour::fetches(path)
+            && let Some(sites) = Sites::open(self.alarm.store)
+            && let Some(host) =
+                sites::hosts_in(command.join("\n").as_bytes()).into_iter().find(|host| sites.knows(host))
+        {
+            self.accuse(Behaviour::KnownSite, run, vec![host, line().concat()], true, memory);
+        }
+        if let Some(pipe) = behaviour::pipe_of(path, &command) {
+            let pipes = memory.pipes.entry(run.group).or_default();
+            pipes.insert(pipe);
+            if behaviour::runs_piped_code(pipes) {
+                self.accuse(Behaviour::HiddenCode, run, line(), false, memory);
+            }
+        }
+        let is_taken = {
+            let traps = self.live.traps.lock().unwrap_or_else(PoisonError::into_inner);
+            traps::taken(path, named, &traps).cloned()
+        };
+        if let Some(trap) = is_taken.filter(|_| !traps::is_typed(run, path)) {
+            self.accuse(Behaviour::Trap, run, vec![trap.display().to_string()], true, memory);
+        }
+    }
+
     /// A new program often starts as a copy of the one that called it, and becomes itself a moment later.
-    fn look_again(&self, memory: &mut Memory, at_files: bool) {
+    fn look_again(&self, memory: &mut Memory) {
         let young = std::mem::take(&mut memory.young);
         for (pid, newcomer) in young {
             if newcomer.since.elapsed() > YOUNG || !newcomer.run.is_alive() {
@@ -219,13 +294,12 @@ impl Sentinel<'_> {
                 self.meet(pid, memory);
                 continue;
             }
-            if at_files {
-                self.look_at_files(&newcomer, mac::files_open(pid), memory);
-            }
+            self.look_at_files(&newcomer, mac::files_open(pid), memory);
             memory.young.insert(pid, newcomer);
         }
         if memory.young.is_empty() {
             memory.secrets.clear();
+            memory.pipes.clear();
         }
     }
 
@@ -252,6 +326,7 @@ impl Sentinel<'_> {
     fn look_outside(&self, memory: &mut Memory) {
         let now = network::connections();
         self.look_for_known_servers(&now, memory);
+        let mut suspects = Vec::new();
         let mut network = self.live.network.lock().unwrap_or_else(PoisonError::into_inner);
         for program in network.update(now, |path| memory.signature(path)) {
             let talker = &network.talkers[&program];
@@ -259,8 +334,20 @@ impl Sentinel<'_> {
             let internet = talker.remotes.iter().find(|remote| is_internet(remote.address));
             if let Some(remote) = internet.filter(|_| anonymous && is_odd_place(&program, self.home)) {
                 let details = vec![format!("{} → {}, port {}", program.display(), remote.address, remote.port)];
-                self.report_talker(program, details);
+                // Honest sites share their addresses with bad ones: alone, the public list proves nothing.
+                let sites = Sites::open(self.alarm.store);
+                let is_known =
+                    |remote: &Remote| sites.as_ref().is_some_and(|sites| sites.knows(&remote.address.to_string()));
+                let run = talker.remotes.iter().any(is_known).then(|| run_of(&program)).flatten();
+                match run {
+                    Some(run) => suspects.push((run, details)),
+                    None => self.report_talker(program, details),
+                }
             }
+        }
+        drop(network);
+        for (run, details) in suspects {
+            self.accuse(Behaviour::KnownServer, run, details, true, memory);
         }
     }
 
@@ -276,8 +363,7 @@ impl Sentinel<'_> {
             let details = vec![format!("{} → {}, port {}", program.display(), remote.address, remote.port)];
             // A browser may meet such an address by accident: a known author is reported, not paused.
             let pause = !memory.signature(program).has_author();
-            let mut runs = mac::pids().into_iter().filter(|pid| mac::path_of(*pid).as_ref() == Some(program));
-            if let Some(run) = runs.find_map(Run::of) {
+            if let Some(run) = run_of(program) {
                 self.accuse(Behaviour::KnownServer, run, details, pause, memory);
             }
         }
@@ -286,30 +372,35 @@ impl Sentinel<'_> {
     /// Told once: a tool you use every day must not come back every day.
     fn report_talker(&self, program: PathBuf, details: Vec<String>) {
         let kind = Kind::Behaviour(Behaviour::OddTalker);
-        let incidents = self.store.incidents().unwrap_or_default();
+        let incidents = self.alarm.store.incidents().unwrap_or_default();
         let already = incidents
             .iter()
             .any(|incident| incident.kind == kind && incident.culprits.iter().any(|known| known.program == program));
         if !already {
-            let culprit = crate::incident::Culprit { program, paused: Vec::new() };
-            (self.report)(Incident::new(kind, vec![culprit], details));
+            let culprit = Culprit { program, paused: Vec::new() };
+            (self.alarm.report)(Incident::new(kind, vec![culprit], details));
         }
     }
 
-    /// Reports a behaviour once for each group of programs, unless the owner allowed it.
+    /// Reports an act, then looks at everything this group of programs did: one doubtful act has honest
+    /// reasons, several in a row are how an attack looks.
     fn accuse(&self, behaviour: Behaviour, run: Run, details: Vec<String>, pause: bool, memory: &mut Memory) {
-        if memory.told.insert((behaviour, run.group)) && !crate::incident::is_released(self.store, run) {
-            self.tell(behaviour, run, details, pause);
+        if !behaviour.is_minor() {
+            self.alarm.raise(behaviour, run, details.clone(), pause);
         }
-    }
-
-    fn tell(&self, behaviour: Behaviour, run: Run, details: Vec<String>, pause: bool) {
-        // Paused before anything else: the rest can wait, the program does not.
-        let Some(culprit) = stop(run, pause && self.may_pause) else { return };
-        if crate::incident::is_trusted(self.store, behaviour, &culprit.program) {
-            culprit.paused.iter().for_each(|run| drop(run.resume()));
+        if pause {
             return;
         }
-        (self.report)(Incident::new(Kind::Behaviour(behaviour), vec![culprit], details));
+        memory.acts.retain(|_, acts| acts.last().is_some_and(|act| act.at.elapsed() < CHAIN));
+        let acts = memory.acts.entry(run.group).or_default();
+        if acts.iter().any(|act| act.behaviour == behaviour) {
+            return;
+        }
+        acts.push(Act { at: Instant::now(), behaviour, details });
+        if behaviour::is_attack(&acts.iter().map(|act| act.behaviour).collect::<Vec<_>>()) {
+            let story = acts.iter().enumerate();
+            let story = story.map(|(index, act)| format!("{}. {}", index + 1, act.details.join(" ")));
+            self.alarm.raise(Behaviour::Chain, run, story.collect(), true);
+        }
     }
 }

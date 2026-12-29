@@ -1,17 +1,18 @@
 //! Who made Ronde, how it decides, the tools it stands on, and what anyone may do with it.
-use super::{Page, icon};
+use super::{Page, icon, tile};
 use maud::{Html, html};
 
 const AUTHOR: &str = "https://github.com/taha-mesbahi";
 const YARA: &str = "https://github.com/VirusTotal/yara-x";
 const CLAMAV: &str = "https://www.clamav.net";
 const XPROTECT: &str = "https://support.apple.com/guide/security/protecting-against-malware-sec469d47bd8/web";
+const SITES: &str = "https://github.com/hagezi/dns-blocklists";
 pub const LULU: &str = "https://objective-see.org/products/lulu.html";
 const SOURCE: &str = "https://github.com/taha-mesbahi/ronde";
 const LICENCE: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 
 /// Pages the app may open in the browser, besides the links of the findings.
-pub const LINKS: [&str; 7] = [AUTHOR, SOURCE, YARA, CLAMAV, XPROTECT, LULU, LICENCE];
+pub const LINKS: [&str; 8] = [AUTHOR, SOURCE, YARA, CLAMAV, SITES, XPROTECT, LULU, LICENCE];
 
 /// The very icon of the app. The page only hides its background, to let the lamp light the whole panel.
 const ICON: &str = include_str!("../../assets/icon.svg");
@@ -49,6 +50,17 @@ impl Page<'_> {
                 }
             }
             section.block {
+                h2 { (self.say("Find out more", "En savoir plus")) }
+                ul.group {
+                    (self.door("why", "why", self.words.why,
+                        self.say("What threatens a Mac, what Ronde adds, and what it does not do.", "Ce qui menace un Mac, ce que Ronde ajoute, et ce qu'elle ne fait pas.")))
+                    (self.door("engines", "engines", self.words.engines,
+                        self.say("What the last round looked at, tool by tool.", "Ce que la dernière ronde a regardé, outil par outil.")))
+                    (self.door("ai-test", "ai", self.words.ai_test,
+                        self.say("How easily your own AI can be fooled.", "Votre propre IA se laisse-t-elle tromper\u{A0}?")))
+                }
+            }
+            section.block {
                 h2 { (self.say("The tools Ronde stands on", "Les outils sur lesquels Ronde s'appuie")) }
                 ul.group {
                     (self.tool(YARA, "YARA-X", "VirusTotal · BSD-3-Clause",
@@ -57,6 +69,8 @@ impl Page<'_> {
                         self.say("Filters connections, once you turn it on.", "Filtre les connexions, une fois activé.")))
                     (self.tool(CLAMAV, "ClamAV", "Cisco Talos · GPL-2.0",
                         self.say("Its lists of threats, when it is installed on this Mac.", "Ses listes de menaces, quand il est installé sur ce Mac.")))
+                    (self.tool(SITES, "Threat Intelligence Feeds", "HaGeZi · GPL-3.0",
+                        self.say("The list of dangerous sites.", "La liste des sites dangereux.")))
                     (self.tool(XPROTECT, "XProtect", "Apple",
                         self.say("The malware rules that come with macOS.", "Les règles de menaces fournies avec macOS.")))
                 }
@@ -78,11 +92,23 @@ impl Page<'_> {
             }
             p.note.block {
                 (self.say(
-                    "Written in Rust. Your files never leave your Mac. Ronde comes with no warranty.",
-                    "Écrit en Rust. Vos fichiers ne quittent jamais votre Mac. Ronde est fournie sans aucune garantie.",
+                    "Written in Rust. Your files never leave your Mac: only lists of threats come from the internet. Ronde comes with no warranty.",
+                    "Écrit en Rust. Vos fichiers ne quittent jamais votre Mac : seules des listes de menaces viennent d'internet. Ronde est fournie sans aucune garantie.",
                 ))
                 br;
                 "Version " (env!("CARGO_PKG_VERSION")) " · © 2026 Taha Mesbahi"
+            }
+        }
+    }
+
+    fn door(self, place: &str, picture: &'static str, name: &str, text: &str) -> Html {
+        html! {
+            li {
+                a.row href={ "#" (place) } {
+                    (tile(picture))
+                    span.row-text { strong { (name) } span { (text) } }
+                    (icon("chevron"))
+                }
             }
         }
     }

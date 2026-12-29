@@ -1,6 +1,6 @@
 [package]
 name = "ronde"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.90"
 description = "A fast local security round for macOS. Engines find, rules decide, your own AI only explains."
@@ -47,6 +47,13 @@ pollster = "1.0.3"
 strip = true
 # This program reads files written by attackers: arithmetic mistakes must stop, not wrap.
 overflow-checks = true
+
+# The live tests compile every malware rule: forty times faster with optimised libraries.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
 
 [dev-dependencies]
 resvg = { version = "0.51.0", default-features = false }

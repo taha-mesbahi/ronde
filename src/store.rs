@@ -1,6 +1,6 @@
 //! Ronde's private folder: what it already knows about this Mac, spyware lists, extra rules, reports.
 use crate::incident::Incident;
-use crate::lists::Update;
+use crate::lists::{Source, Update};
 use crate::quarantine::Isolated;
 use crate::round::AiTest;
 use crate::settings::Settings;
@@ -89,13 +89,13 @@ impl Store {
         self.save("quarantine.json", &list)
     }
 
-    /// The last search for new malware lists.
-    pub fn list_update(&self) -> io::Result<Update> {
-        Ok(self.load("lists.json")?.unwrap_or_default())
+    /// The last search for new lists of threats.
+    pub fn list_update(&self, source: Source) -> io::Result<Update> {
+        Ok(self.load(&source.file())?.unwrap_or_default())
     }
 
-    pub fn save_list_update(&self, update: &Update) -> io::Result<()> {
-        self.save("lists.json", update)
+    pub fn save_list_update(&self, source: Source, update: &Update) -> io::Result<()> {
+        self.save(&source.file(), update)
     }
 
     pub fn ai_test(&self) -> io::Result<Option<AiTest>> {

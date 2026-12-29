@@ -11,23 +11,27 @@ use crate::checks::{self, Manner, Noticed};
 use crate::filter::{self, Filter};
 use crate::incident;
 use crate::install;
-use crate::lists;
+use crate::lists::{self, Source, Wanted};
 use crate::mac::{self, notification};
 use crate::page::about::LINKS;
 use crate::page::desk::{Desk, Switches, Watch};
+use crate::page::help::LINKS as HELP_LINKS;
 use crate::page::why::SOURCES;
 use crate::quarantine;
-use crate::round::{Action, Finding, Pane, Round, Severity, Verdict};
+use crate::round::{Action, Finding, Round, Severity, Verdict};
 use crate::sentinel::{self, Live};
 use crate::settings::Settings;
+use crate::sites::Sites;
 use crate::store::{Store, write_private};
 use crate::text::{Lang, both, printable};
+use crate::traps;
+use crate::version;
 use crate::watch::{self, Message};
 use menu::{Mood, Tray};
 use serde::Deserialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tao::event::{Event as Native, StartCause, WindowEvent};
@@ -90,9 +94,9 @@ struct Watching {
     refused: Vec<PathBuf>,
 }
 
-/// Looks for new malware lists several times a day, while its owner agrees.
+/// Looks for new lists of threats several times a day, while its owner agrees.
 struct Keeper {
-    is_wanted: Arc<AtomicBool>,
+    wanted: Arc<Wanted>,
     thread: thread::Thread,
 }
 
@@ -110,6 +114,8 @@ struct App {
     progress: Option<Vec<&'static str>>,
     next_round: Instant,
     announced: Vec<Instant>,
+    /// The screen that the last notification is about.
+    notified: &'static str,
     /// Alerts since the running round started.
     arrived: Vec<Finding>,
     /// What the owner chooses in the welcome about opening at login. `None` once the welcome is over.
@@ -157,6 +163,7 @@ pub fn run(store: Store, at_login: bool) -> Result<(), String> {
         progress: None,
         next_round: Instant::now(),
         announced: Vec::new(),
+        notified: "findings",
         arrived: Vec::new(),
         welcome: is_new.then_some(true),
         on_notification: Some(Box::new(on_notification)),
@@ -176,7 +183,11 @@ pub fn run(store: Store, at_login: bool) -> Result<(), String> {
                 app.tick();
                 app.pace()
             }
-            Native::UserEvent(Event::Decided(Decision::Quit)) => ControlFlow::Exit,
+            Native::UserEvent(Event::Decided(Decision::Quit)) => {
+                // The watch has no time to do it: the app is gone in a moment.
+                traps::clear(&mac::home());
+                ControlFlow::Exit
+            }
             Native::UserEvent(event) => {
                 app.hear(event, target);
                 app.pace()
@@ -270,17 +281,21 @@ impl App {
     }
 
     fn keep_lists_fresh(&mut self) {
-        if let Some(keeper) = &self.keeper {
-            keeper.is_wanted.store(self.settings.lists, Ordering::Relaxed);
-            return keeper.thread.unpark();
-        }
-        let is_wanted = Arc::new(AtomicBool::new(self.settings.lists));
-        let (store, choice, proxy) = (Arc::clone(&self.store), Arc::clone(&is_wanted), self.proxy.clone());
-        let looking = thread::spawn(move || {
-            // Fails only when the app is closing.
-            lists::keep_fresh(&store, &choice, &|| drop(proxy.send_event(Event::ListsLooked)));
+        let keeper = self.keeper.get_or_insert_with(|| {
+            let wanted = Arc::new(Wanted::default());
+            let (store, choice, proxy) = (Arc::clone(&self.store), Arc::clone(&wanted), self.proxy.clone());
+            let looking = thread::spawn(move || {
+                // Waits for the choice of the owner, which comes just below.
+                thread::park();
+                // Fails only when the app is closing.
+                lists::keep_fresh(&store, &choice, &|| drop(proxy.send_event(Event::ListsLooked)));
+            });
+            Keeper { wanted, thread: looking.thread().clone() }
         });
-        self.keeper = Some(Keeper { is_wanted, thread: looking.thread().clone() });
+        keeper.wanted.set(Source::ClamAv, self.settings.lists);
+        keeper.wanted.set(Source::Sites, self.settings.sites);
+        keeper.wanted.set(Source::Version, self.settings.updates);
+        keeper.thread.unpark();
     }
 
     /// The first opening: nothing runs until the welcome ends.
@@ -328,11 +343,14 @@ impl App {
                 }
                 self.changed();
             }
-            Event::ListsLooked => self.refresh(),
+            Event::ListsLooked => {
+                self.tell_of_newer();
+                self.update();
+            }
             Event::Menu(id) => self.choose(&id, target),
             Event::Page(order) => self.obey(&order),
             Event::Decided(decision) => self.decide(decision),
-            Event::NotificationOpened => self.show(target, Some("findings")),
+            Event::NotificationOpened => self.show(target, Some(self.notified)),
         }
     }
 
@@ -353,6 +371,7 @@ impl App {
             pause: self.settings.pause,
             copies: self.settings.copies,
             isolate: self.settings.isolate,
+            traps: self.settings.traps,
             home: mac::home(),
             only: None,
         };
@@ -422,6 +441,21 @@ impl App {
             _ => return,
         }
         self.announced.push(Instant::now());
+        self.notified = "findings";
+    }
+
+    /// Once for each version: a security app that is out of date protects less, but nagging helps nobody.
+    fn tell_of_newer(&mut self) {
+        let Some(newer) = version::newer(&self.store).map(|newer| newer.to_string()) else { return };
+        if self.settings.announced == newer {
+            return;
+        }
+        let title = both(format!("Ronde {newer} is available"), format!("Ronde {newer} est disponible"));
+        let text = both("Open Ronde to download it.", "Ouvrez Ronde pour la télécharger.");
+        notification::show(title.get(self.lang()), text.get(self.lang()));
+        self.notified = "overview";
+        self.settings.announced = newer;
+        self.save_settings();
     }
 
     fn alert(&mut self, finding: Finding) {
@@ -532,8 +566,17 @@ impl App {
                 isolate: self.settings.isolate,
                 copies: self.settings.copies,
                 lists: self.settings.lists,
+                sites: self.settings.sites,
+                updates: self.settings.updates,
+                traps: self.settings.traps,
             },
-            lists: lists::is_possible().then(|| self.store.list_update().unwrap_or_default()),
+            lists: Source::ClamAv.is_possible().then(|| self.store.list_update(Source::ClamAv).unwrap_or_default()),
+            sites: self.store.list_update(Source::Sites).unwrap_or_default(),
+            search: self.store.list_update(Source::Version).unwrap_or_default(),
+            newer: version::newer(&self.store).map(|newer| newer.to_string()),
+            known_sites: Sites::open(&self.store).map_or(0, |sites| sites.count),
+            traps: watching
+                .map_or(0, |watching| watching.live.traps.lock().unwrap_or_else(PoisonError::into_inner).len()),
             filter: filter::state(),
             is_new: self.welcome.is_some(),
             is_in_place: install::is_in_place(),
@@ -615,6 +658,7 @@ impl App {
             mood,
             headline,
             paused,
+            newer: version::newer(&self.store).map(|newer| newer.to_string()),
             is_running: self.progress.is_some(),
             watch: self.settings.watch,
             login: install::is_installed(),
@@ -633,7 +677,8 @@ impl App {
         match id {
             "open" => self.show(target, None),
             "round" => self.start_round(false),
-            "network" | "quarantine" | "settings" | "findings" | "about" => self.show(target, Some(id)),
+            "network" | "journal" | "help" | "settings" | "findings" | "about" => self.show(target, Some(id)),
+            "newer" => self.open(version::PAGE),
             "watch" => self.change("watch", !self.settings.watch),
             "login" => self.change("login", !install::is_installed()),
             "quit" => self.ask_to_quit(),
@@ -692,7 +737,7 @@ impl App {
             "pane" => self.open_pane(&id),
             "link" => {
                 let known = self.round.findings.iter().flat_map(|finding| &finding.links).map(|link| link.url);
-                if known.chain(LINKS).chain(SOURCES).any(|link| link == id) {
+                if known.chain(LINKS).chain(SOURCES).chain(HELP_LINKS).chain([version::PAGE]).any(|link| link == id) {
                     self.open(&id);
                 }
             }
@@ -753,7 +798,7 @@ impl App {
             Action::Release(at) => incident::release(&self.store, Some(at)).map(|_| true),
             Action::Isolate(path, threat) => quarantine::isolate(&self.store, &path, &threat).map(|_| true),
             Action::Open(pane) => {
-                self.open_pane(pane_name(pane));
+                self.open_pane(pane.name());
                 Ok(false)
             }
             Action::StartWatch => {
@@ -765,7 +810,11 @@ impl App {
                 Ok(true)
             }
             Action::ShowQuarantine => {
-                self.view.iter().for_each(|view| view.go_to("quarantine"));
+                self.view.iter().for_each(|view| view.go_to("journal"));
+                Ok(false)
+            }
+            Action::ShowHelp => {
+                self.view.iter().for_each(|view| view.go_to("help"));
                 Ok(false)
             }
             Action::End(at) => {
@@ -844,8 +893,16 @@ impl App {
                 }
                 return self.update();
             }
-            "lists" => {
-                self.settings.lists = on;
+            "lists" | "sites" | "updates" => {
+                let (choice, source) = match name {
+                    "lists" => (&mut self.settings.lists, Source::ClamAv),
+                    "sites" => (&mut self.settings.sites, Source::Sites),
+                    _ => (&mut self.settings.updates, Source::Version),
+                };
+                *choice = on;
+                if !on {
+                    source.forget(&self.store);
+                }
                 self.save_settings();
                 self.keep_lists_fresh();
                 return self.update();
@@ -853,6 +910,7 @@ impl App {
             "pause" => self.settings.pause = on,
             "isolate" => self.settings.isolate = on,
             "copies" => self.settings.copies = on,
+            "traps" => self.settings.traps = on,
             _ => return,
         }
         self.save_settings();
@@ -947,6 +1005,10 @@ impl App {
             "firewall" => "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall".to_owned(),
             "updates" => "x-apple.systempreferences:com.apple.Software-Update-Settings.extension".to_owned(),
             "login" => "x-apple.systempreferences:com.apple.LoginItems-Settings.extension".to_owned(),
+            "lock-screen" => "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension".to_owned(),
+            "sharing" => "x-apple.systempreferences:com.apple.Sharing-Settings.extension".to_owned(),
+            "backup" => "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension".to_owned(),
+            "users" => "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension".to_owned(),
             "filters" => FILTERS.to_owned(),
             _ => return,
         };
@@ -983,18 +1045,6 @@ impl App {
         eprintln!("{}", printable(problem));
         let title = self.say("Ronde could not do this", "Ronde n'a pas pu faire cela");
         window::warn(self.view.as_ref(), &title, &printable(problem));
-    }
-}
-
-fn pane_name(pane: Pane) -> &'static str {
-    match pane {
-        Pane::Firewall => "firewall",
-        Pane::FileVault => "filevault",
-        Pane::Security => "security",
-        Pane::Lockdown => "lockdown",
-        Pane::Updates => "updates",
-        Pane::LoginItems => "login",
-        Pane::FolderAccess => "access",
     }
 }
 

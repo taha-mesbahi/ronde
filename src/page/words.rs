@@ -20,7 +20,8 @@ pub struct Words {
     pub protection: &'static str,
     pub network: &'static str,
     pub network_question: &'static str,
-    pub quarantine: &'static str,
+    pub journal: &'static str,
+    pub help: &'static str,
     pub settings: &'static str,
     pub about: &'static str,
     pub running_title: &'static str,
@@ -124,7 +125,8 @@ static ENGLISH: Words = Words {
     protection: "Protection",
     network: "Connections",
     network_question: "Who is this Mac talking to?",
-    quarantine: "Quarantine",
+    journal: "Journal",
+    help: "Been hacked?",
     settings: "Settings",
     about: "About Ronde",
     running_title: "Ronde is doing its round",
@@ -193,7 +195,7 @@ static ENGLISH: Words = Words {
     hidden_note: "Characters in orange are invisible in Finder.",
     read_more: "Read more",
     new_window: "opens in a new window",
-    engines_lead: "Everything runs on this Mac and nothing is sent anywhere. If a check fails, Ronde says so and never counts it as clean.",
+    engines_lead: "Everything runs on this Mac, and nothing about you is sent. If a check fails, Ronde says so and never counts it as clean.",
     columns: ["Check", "Engine", "Result", "Looked at", "Rules updated", "Time"],
     ai_safe_title: "No trick worked on your AI",
     ai_fooled_title: "Your AI can be fooled",
@@ -228,7 +230,8 @@ static FRENCH: Words = Words {
     protection: "Protection",
     network: "Connexions",
     network_question: "À qui ce Mac parle-t-il\u{A0}?",
-    quarantine: "Quarantaine",
+    journal: "Journal",
+    help: "Piraté\u{A0}?",
     settings: "Réglages",
     about: "À propos de Ronde",
     running_title: "Ronde fait sa ronde",
@@ -305,7 +308,7 @@ static FRENCH: Words = Words {
     hidden_note: "Les caractères en orange sont invisibles dans le Finder.",
     read_more: "En savoir plus",
     new_window: "s'ouvre dans une nouvelle fenêtre",
-    engines_lead: "Tout se passe sur ce Mac et rien n'est envoyé. Si un contrôle échoue, Ronde le dit et ne le compte jamais comme sain.",
+    engines_lead: "Tout se passe sur ce Mac, et rien sur vous n'est envoyé. Si un contrôle échoue, Ronde le dit et ne le compte jamais comme sain.",
     columns: ["Contrôle", "Moteur", "Résultat", "Examiné", "Règles du", "Durée"],
     ai_safe_title: "Aucune ruse n'a trompé votre IA",
     ai_fooled_title: "Votre IA peut se faire avoir",
@@ -350,6 +353,11 @@ impl Words {
 
     pub fn switch(&self, switch: Switch) -> &'static str {
         self.switches[switch as usize]
+    }
+
+    /// The hour of this Mac, such as `14:05`.
+    pub fn hour(&self, time: Timestamp) -> String {
+        time.to_zoned(TimeZone::system()).strftime("%H:%M").to_string()
     }
 
     pub fn day(&self, time: Timestamp) -> String {

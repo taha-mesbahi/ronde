@@ -6,6 +6,7 @@ pub mod behaviour;
 pub mod clamav;
 pub mod clean;
 pub mod files;
+pub mod origin;
 pub mod ports;
 pub mod programs;
 pub mod ransomware;

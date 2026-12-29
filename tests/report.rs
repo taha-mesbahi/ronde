@@ -8,8 +8,9 @@ use ronde::page::desk::{Contact, Desk, Switches, Trust, Watch};
 use ronde::round::{AiAnswer, AiTest, Area, Assessment, Evidence, Finding, Round, Severity, Status, Trick, Verdict};
 use ronde::sample;
 use ronde::text::{Both, Lang, both};
+use ronde::version;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
     text.split_once(start).unwrap().1.split_once(end).unwrap().0
@@ -105,8 +106,23 @@ fn hostile_desk(text: &str) -> Desk {
         contacts: vec![contact("a", false), contact("b", true)],
         isolated: serde_json::from_value(isolated).unwrap(),
         journal: vec![Incident::new(Kind::Malware(text.to_owned()), vec![culprit], vec![text.to_owned()])],
-        switches: Switches { watch: true, login: true, pause: true, isolate: true, copies: true, lists: true },
+        switches: Switches {
+            watch: true,
+            login: true,
+            pause: true,
+            isolate: true,
+            copies: true,
+            lists: true,
+            sites: true,
+            updates: true,
+            traps: true,
+        },
         lists: Some(Update { problem: Some(text.to_owned()), ..Update::default() }),
+        sites: Update::default(),
+        search: Update::default(),
+        newer: Some(text.to_owned()),
+        known_sites: 903_512,
+        traps: 7,
         filter: Filter::Off,
         is_new: true,
         is_in_place: false,
@@ -145,7 +161,7 @@ fn the_app_credits_its_author_and_its_tools() {
     assert!(about.contains("Taha Mesbahi") && about.contains("href=\"https://github.com/taha-mesbahi\""));
     // The app opens nothing that is not on its own list.
     let addresses = about.split("href=\"").skip(1).map(|rest| rest.split('"').next().unwrap());
-    let links: Vec<&str> = addresses.filter(|address| !address.starts_with("#i-")).collect();
+    let links: Vec<&str> = addresses.filter(|address| !address.starts_with('#')).collect();
     assert!(links.iter().all(|link| page::about::LINKS.contains(link)), "{links:?}");
     assert!(page::about::LINKS.iter().all(|link| link.starts_with("https://") && links.contains(link)));
     // The licence asks a program with windows to say these three things.
@@ -178,12 +194,44 @@ fn every_figure_gives_a_source_the_app_can_open() {
 }
 
 #[test]
+fn the_menu_is_short_and_reaches_every_screen() {
+    let mut desk = hostile_desk("x");
+    desk.is_new = false;
+    let html = page::render_app(&sample::round(), &desk, Lang::Fr, "auto");
+    let html = body(&html);
+    assert_eq!(html.matches("class=\"nav-link\"").count(), 11);
+    let place = |rest: &str| rest.split(['"', '/']).next().unwrap().to_owned();
+    let led_to: BTreeSet<String> =
+        html.split("href=\"#").skip(1).map(place).filter(|to| !to.starts_with("i-") && to != "finding").collect();
+    let screens: BTreeSet<String> = html.split("data-view=\"").skip(1).map(place).collect();
+    assert_eq!(led_to, screens, "each screen has a door, and each door a screen");
+    // Screens inside another one show the way back.
+    assert_eq!(html.matches("data-within=\"about\"").count(), 3);
+    assert_eq!(html.matches("class=\"up\" href=\"#about\"").count(), 3);
+}
+
+#[test]
+fn a_newer_version_is_offered_never_installed() {
+    let mut desk = hostile_desk("x");
+    let shown = |desk: &Desk| {
+        let parts = page::parts(&sample::round(), desk, Lang::Fr);
+        parts.into_iter().find(|(part, _)| *part == "newer").unwrap().1
+    };
+    desk.newer = Some("0.8.0".to_owned());
+    let notice = shown(&desk);
+    assert!(notice.contains("Ronde 0.8.0 est disponible"));
+    assert!(notice.contains(&format!("href=\"{}\"", version::PAGE)) && !notice.contains("data-do"));
+    desk.newer = None;
+    assert_eq!(shown(&desk), "");
+}
+
+#[test]
 fn rows_with_buttons_keep_their_own_name() {
     let mut desk = hostile_desk("x");
     desk.contacts[0].id = "one".to_owned();
     let parts = page::parts(&sample::round(), &desk, Lang::En);
     let of = |name: &str| parts.iter().find(|(part, _)| *part == name).unwrap().1.clone();
-    for (part, id) in [("network", "one"), ("network", "b"), ("quarantine", "x")] {
+    for (part, id) in [("network", "one"), ("network", "b"), ("journal", "x")] {
         assert!(of(part).contains(&format!("data-keep=\"{id}\"")), "{part} {id}");
     }
 }

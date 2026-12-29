@@ -69,7 +69,7 @@ impl Page<'_> {
 
     pub fn choices(self) -> Html {
         let Some(desk) = self.desk else { return html! {} };
-        let choice = |icon: &'static str, name: &str, label: &'static str, text: &'static str, on: bool| {
+        let choice = |icon: &'static str, name: &str, label: &'static str, text: &str, on: bool| {
             html! {
                 li {
                     (tile(icon)) div { strong { (label) } span { (text) } }
@@ -85,6 +85,8 @@ impl Page<'_> {
                 (choice("copies", "copies", self.say("Keep safe copies of documents", "Garder des copies saines des documents"),
                     self.say("Gives them back after ransomware. Uses disk space as documents change.",
                         "Les rend après un rançongiciel. Utilise de l'espace disque quand les documents changent."), desk.switches.copies))
+                (choice("traps", "traps", self.say("Set traps for password thieves", "Poser des pièges à voleurs de mots de passe"),
+                    &self.traps_text(), desk.switches.traps))
             }
             @if !desk.is_in_place {
                 p.welcome-note {

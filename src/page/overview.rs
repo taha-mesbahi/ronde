@@ -48,10 +48,13 @@ impl Page<'_> {
     pub fn overview(self) -> Html {
         html! {
             div id=[self.part("part-verdict")] { (self.verdict()) }
-            @if self.desk.is_some() { section.watch-panel id="part-live" { (self.live()) } }
+            @if self.desk.is_some() {
+                section.watch-panel id="part-live" { (self.live()) }
+                div id="part-newer" { (self.newer()) }
+            }
             div id=[self.part("part-route")] { (self.route()) }
             div.columns {
-                div { (self.first_things()) (self.gaps()) @if self.desk.is_some() { div id="part-journal" { (self.journal()) } } }
+                div { (self.first_things()) (self.gaps()) @if self.desk.is_some() { div id="part-latest" { (self.latest()) } } }
                 div { (self.protections()) }
             }
         }

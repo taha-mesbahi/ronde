@@ -1,11 +1,14 @@
-//! Keeps ClamAV's malware lists up to date, with ClamAV's own updater, `freshclam`.
+//! Keeps the lists of threats up to date: ClamAV's, with its own updater `freshclam`, and the list of
+//! dangerous sites (`sites`). At the same time it looks for a newer Ronde (`version`).
 //!
-//! That updater sits in a folder that any program of the owner can change, so it works in a closed
+//! ClamAV's updater sits in a folder that any program of the owner can change, so it works in a closed
 //! room: it may talk to ClamAV's servers and write its own lists. It can neither read the owner's
 //! files nor start another program.
 use crate::checks::clamav::{HOMES, LISTS_IN};
 use crate::mac;
+use crate::sites::{self, Sites};
 use crate::store::Store;
+use crate::version;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -18,18 +21,104 @@ use std::time::Duration;
 
 /// The hidden command that becomes the updater.
 pub const COMMAND: &str = "freshclam";
+/// The hidden command that fetches everything else.
+pub const FETCH: &str = "fetch";
 
 /// ClamAV says by the name service whether a list is new: when none is, nothing is downloaded.
 /// The signature of each list is always verified. Loading them once more would only take memory.
 const SETTINGS: &str = "DNSDatabaseInfo current.cvd.clamav.net\nDatabaseMirror database.clamav.net\n\
                         ConnectTimeout 30\nTestDatabases no\n";
-const EVERY: SignedDuration = SignedDuration::from_hours(4);
 /// After a failure, such as a Mac without internet.
 const AGAIN: SignedDuration = SignedDuration::from_mins(30);
 /// How often Ronde looks at the clock, which goes on while the Mac sleeps.
 const LOOK: Duration = Duration::from_secs(300);
 /// The first lists are more than 100 MB, and some connections are slow.
 const TIME_LIMIT: Duration = Duration::from_secs(3600);
+
+/// What Ronde gets from the internet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    ClamAv,
+    Sites,
+    /// The number of the newest Ronde.
+    Version,
+}
+
+impl Source {
+    pub const ALL: [Source; 3] = [Source::ClamAv, Source::Sites, Source::Version];
+
+    fn name(self) -> &'static str {
+        match self {
+            Source::ClamAv => "lists",
+            Source::Sites => "sites",
+            Source::Version => "version",
+        }
+    }
+
+    /// Where its last update is written.
+    pub fn file(self) -> String {
+        format!("{}.json", self.name())
+    }
+
+    /// The list of sites is made once a day, and comes whole each time.
+    fn every(self) -> SignedDuration {
+        match self {
+            Source::ClamAv => SignedDuration::from_hours(4),
+            Source::Sites | Source::Version => SignedDuration::from_hours(24),
+        }
+    }
+
+    pub fn is_possible(self) -> bool {
+        self != Source::ClamAv || is_possible()
+    }
+
+    fn fetch(self, store: &Store) -> Result<(), String> {
+        let text = |error: std::io::Error| format!("it could not be fetched: {error}");
+        let _alone = store.lock(&format!("{}.lock", self.name())).map_err(text)?.ok_or("another update is running")?;
+        let mut command = Command::new(std::env::current_exe().map_err(text)?);
+        if self == Source::ClamAv {
+            return run_updater(command.arg(COMMAND));
+        }
+        // In a process of its own, which leaves with the memory it took.
+        command.args([FETCH, self.name(), "--data"]).arg(store.path("")).stdin(Stdio::null());
+        let (is_success, answer) = mac::Child::start(&mut command).map_err(text)?.finish(TIME_LIMIT)?;
+        if is_success { Ok(()) } else { Err(answer.trim().trim_start_matches("ronde: ").to_owned()) }
+    }
+
+    /// The owner no longer wants it: nothing of it stays, and it comes back at once if they change their mind.
+    pub fn forget(self, store: &Store) {
+        match self {
+            // They belong to ClamAV.
+            Source::ClamAv => return,
+            Source::Sites => Sites::forget(store),
+            Source::Version => version::forget(store),
+        }
+        let _ = fs::remove_file(store.path(&self.file()));
+    }
+}
+
+/// What the process started above does.
+pub fn fetch_here(store: &Store, name: &Path) -> Result<(), String> {
+    match Source::ALL.into_iter().find(|source| Path::new(source.name()) == name) {
+        Some(Source::Sites) => sites::fetch(store),
+        Some(Source::Version) => version::fetch(store),
+        _ => Err("there is no such list".to_owned()),
+    }
+}
+
+/// What the owner chose, for each source.
+#[derive(Debug, Default)]
+pub struct Wanted([AtomicBool; Source::ALL.len()]);
+
+impl Wanted {
+    pub fn set(&self, source: Source, is_wanted: bool) {
+        self.0[source as usize].store(is_wanted, Ordering::Relaxed);
+    }
+
+    fn has(&self, source: Source) -> bool {
+        self.0[source as usize].load(Ordering::Relaxed)
+    }
+}
 
 /// The last search for new lists.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,8 +131,8 @@ pub struct Update {
 }
 
 impl Update {
-    fn is_due(&self, now: Timestamp) -> bool {
-        let wait = if self.problem.is_some() { AGAIN } else { EVERY };
+    fn is_due(&self, now: Timestamp, every: SignedDuration) -> bool {
+        let wait = if self.problem.is_some() { AGAIN } else { every };
         // A clock that was set back must not stop the updates.
         self.tried.is_none_or(|tried| tried > now || now.duration_since(tried) >= wait)
     }
@@ -71,39 +160,38 @@ pub fn is_possible() -> bool {
     Updater::find().is_some()
 }
 
-/// Looks for new lists several times a day, for ever. `is_wanted` is the choice of the owner.
+/// Looks for new lists several times a day, for ever. `wanted` is the choice of the owner.
 /// The live watch notices new lists by itself, and reads everything again with them.
-pub fn keep_fresh(store: &Store, is_wanted: &AtomicBool, tell: &dyn Fn()) {
+pub fn keep_fresh(store: &Store, wanted: &Wanted, tell: &dyn Fn()) {
     loop {
-        let is_due = || store.list_update().unwrap_or_default().is_due(Timestamp::now());
-        if is_wanted.load(Ordering::Relaxed) && is_possible() && is_due() {
-            update(store);
-            tell();
+        for source in Source::ALL {
+            let is_due = || store.list_update(source).unwrap_or_default().is_due(Timestamp::now(), source.every());
+            if wanted.has(source) && source.is_possible() && is_due() {
+                update(store, source);
+                tell();
+            }
         }
         // Cut short when the owner turns this on.
         thread::park_timeout(LOOK);
     }
 }
 
-/// Asks ClamAV for new lists, now.
-pub fn update(store: &Store) -> Update {
-    let problem = fetch(store).err();
+/// Asks for new lists, now.
+pub fn update(store: &Store, source: Source) -> Update {
+    let problem = source.fetch(store).err();
     let now = Timestamp::now();
-    let before = store.list_update().unwrap_or_default();
+    let before = store.list_update(source).unwrap_or_default();
     let done = if problem.is_none() { Some(now) } else { before.done };
     let update = Update { tried: Some(now), done, problem };
-    if let Err(error) = store.save_list_update(&update) {
+    if let Err(error) = store.save_list_update(source, &update) {
         eprintln!("The last search for new lists could not be saved: {error}");
     }
     update
 }
 
-fn fetch(store: &Store) -> Result<(), String> {
+fn run_updater(command: &mut Command) -> Result<(), String> {
     let text = |error: std::io::Error| format!("ClamAV's updater could not start: {error}");
-    let _alone = store.lock("lists.lock").map_err(text)?.ok_or("another update is running")?;
-    let mut command = Command::new(std::env::current_exe().map_err(text)?);
-    command.arg(COMMAND).stdin(Stdio::piped());
-    let mut updater = mac::Child::start(&mut command).map_err(text)?;
+    let mut updater = mac::Child::start(command.stdin(Stdio::piped())).map_err(text)?;
     updater.tell(SETTINGS.as_bytes()).map_err(text)?;
     let (is_success, answer) = updater.finish(TIME_LIMIT)?;
     judge(is_success, &answer)
@@ -183,9 +271,10 @@ mod tests {
             done: None,
             problem: problem.map(str::to_owned),
         };
-        assert!(Update::default().is_due(now));
-        assert!(!update(239, None).is_due(now) && update(240, None).is_due(now));
-        assert!(!update(29, Some("offline")).is_due(now) && update(30, Some("offline")).is_due(now));
-        assert!(update(-600, None).is_due(now), "the clock was set back");
+        let is_due = |update: Update| update.is_due(now, Source::ClamAv.every());
+        assert!(is_due(Update::default()));
+        assert!(!is_due(update(239, None)) && is_due(update(240, None)));
+        assert!(!is_due(update(29, Some("offline"))) && is_due(update(30, Some("offline"))));
+        assert!(is_due(update(-600, None)), "the clock was set back");
     }
 }

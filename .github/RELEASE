@@ -1,13 +1,18 @@
-v0.6.1
+v0.7.0
 
-**The malware lists of ClamAV now stay up to date by themselves.** In version 0.6.0, nothing renewed them.
+**Ronde now sets traps for password thieves.** They look in the same places on every Mac: browsers and wallets. Ronde puts empty drawers there, under the name of up to seven apps you do not have, and pauses whoever opens one. In the tests, a simulated thief was stopped before it could send anything away.
 
-- Every four hours, Ronde lets ClamAV's own updater look for new lists, in a closed room: it cannot read your files or start another program. A switch in the settings turns this off.
-- With Homebrew, `brew install clamav` is now enough. The second command that the first version asked for fails on a new Mac.
-- Lists older than a week are reported, instead of going unnoticed.
-- Ransomware is paused much sooner when many programs are running. On a Mac with about 1,570 of them, a fast simulated attack damaged 33 to 58 documents out of 600, instead of about 450.
+- **Several doubtful acts in a row are stopped.** One alone is only reported, because an honest installer may do it.
+- **Dangerous sites are recognised.** Once a day, Ronde gets HaGeZi's public list of about 900,000 sites, whole, and compares on your Mac where your downloads come from. Nobody learns what you downloaded.
+- **More settings are checked:** locked screen, automatic login, control from another computer, and backup.
+- **A journal** shows the quarantine and what was stopped, day by day. **“Been hacked?”** says what to do after a theft, in the right order.
+- **A shorter menu**, with eleven entries.
+- **Ronde now tells you when a newer version exists.** Once a day it reads one number at GitHub. It never downloads or installs anything by itself.
+- **The live watch uses less of the processor.** It sleeps until macOS announces a new program. It also starts at once, instead of waiting until you let it read your folders.
 
-If you have version 0.6.0, download this one: Ronde does not look for its own updates.
+Switches in the settings turn off the traps, the list of sites and the search for new versions. The traps leave when you quit Ronde.
+
+If you have an older version, download this one: those before 0.7.0 do not tell you about new ones.
 
 Please read [what it cannot do](https://github.com/taha-mesbahi/ronde#what-it-cannot-do) before you rely on it. No independent laboratory has tested it, and no outside expert has reviewed the code.
 

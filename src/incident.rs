@@ -7,8 +7,10 @@ use crate::store::Store;
 use crate::text::{Both, both};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 /// Incidents kept on disk.
 const MOST: usize = 100;
@@ -55,6 +57,39 @@ pub fn stop(run: Run, may_pause: bool) -> Option<Culprit> {
     let allowed = may_pause && !is_macos && me.is_some_and(|me| me.group != run.group);
     let paused = if allowed && run.pause_group().is_ok() { run.whole_group() } else { Vec::new() };
     Some(Culprit { program, paused })
+}
+
+/// Where every job of the live watch brings a program that behaves badly.
+pub struct Alarm<'a> {
+    pub store: &'a Store,
+    pub may_pause: bool,
+    pub report: &'a (dyn Fn(Incident) + Sync),
+    /// What was already said, by group of programs.
+    told: Mutex<HashSet<(Behaviour, i32)>>,
+}
+
+impl<'a> Alarm<'a> {
+    pub fn new(store: &'a Store, may_pause: bool, report: &'a (dyn Fn(Incident) + Sync)) -> Alarm<'a> {
+        Alarm { store, may_pause, report, told: Mutex::default() }
+    }
+
+    /// Reports a behaviour once for each group of programs, unless the owner allowed it.
+    pub fn raise(&self, behaviour: Behaviour, run: Run, details: Vec<String>, pause: bool) {
+        let is_new = self.told.lock().unwrap_or_else(PoisonError::into_inner).insert((behaviour, run.group));
+        if is_new && !is_released(self.store, run) {
+            self.tell(behaviour, run, details, pause);
+        }
+    }
+
+    pub fn tell(&self, behaviour: Behaviour, run: Run, details: Vec<String>, pause: bool) {
+        // Paused before anything else: the rest can wait, the program does not.
+        let Some(culprit) = stop(run, pause && self.may_pause) else { return };
+        if is_trusted(self.store, behaviour, &culprit.program) {
+            culprit.paused.iter().for_each(|run| drop(run.resume()));
+            return;
+        }
+        (self.report)(Incident::new(Kind::Behaviour(behaviour), vec![culprit], details));
+    }
 }
 
 impl Incident {
@@ -109,12 +144,24 @@ impl Incident {
             evidence: self.evidence(home),
             links: self.links(),
             ai: AiAnswer::None,
-            actions: if self.still_paused().is_empty() {
-                vec![Action::Settle(self.at)]
-            } else {
-                vec![Action::End(self.at), Action::Release(self.at)]
-            },
+            actions: self.actions(),
         }
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        let mut actions = if self.still_paused().is_empty() {
+            vec![Action::Settle(self.at)]
+        } else {
+            vec![Action::End(self.at), Action::Release(self.at)]
+        };
+        if self.is_about_passwords() {
+            actions.push(Action::ShowHelp);
+        }
+        actions
+    }
+
+    fn is_about_passwords(&self) -> bool {
+        matches!(&self.kind, Kind::Behaviour(behaviour) if behaviour.is_about_passwords())
     }
 
     fn describe(&self, stopped: bool) -> (Severity, Both, Both, Option<Both>) {
@@ -181,7 +228,7 @@ impl Incident {
                 "Si vous ne l'avez pas lancé vous-même, quittez-le dans le Moniteur d'activité.",
             )]
         };
-        if matches!(&self.kind, Kind::Behaviour(behaviour) if behaviour.is_about_passwords()) {
+        if self.is_about_passwords() {
             steps.push(both(
                 "If you typed your password in a window you did not expect, change it now, from another device.",
                 "Si vous avez tapé votre mot de passe dans une fenêtre inattendue, changez-le maintenant, depuis un autre appareil.",

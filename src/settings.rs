@@ -12,6 +12,14 @@ pub struct Settings {
     pub copies: bool,
     /// Let ClamAV's updater look for new malware lists.
     pub lists: bool,
+    /// Keep a list of dangerous sites, and get the new one each day.
+    pub sites: bool,
+    /// Look once a day whether there is a newer Ronde.
+    pub updates: bool,
+    /// The last version the owner was told about.
+    pub announced: String,
+    /// Set traps where thieves look for passwords.
+    pub traps: bool,
     /// `auto`, `light` or `dark`.
     pub theme: String,
     /// `auto`, `en` or `fr`.
@@ -27,6 +35,10 @@ impl Default for Settings {
             isolate: true,
             copies: false,
             lists: true,
+            sites: true,
+            updates: true,
+            announced: String::new(),
+            traps: true,
             theme: "auto".to_owned(),
             lang: "auto".to_owned(),
         }

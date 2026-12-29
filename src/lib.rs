@@ -1,8 +1,8 @@
 //! Ronde: engines find, rules decide, and the user's own AI only explains.
 //!
-//! Nothing in this crate opens a connection to another computer. The only socket it uses
-//! talks to an AI running on this Mac, and refuses any other address. New malware lists are
-//! fetched by ClamAV's own updater, in a closed room (`lists`).
+//! Nothing about this Mac ever leaves it. The only socket used here talks to an AI running on this Mac,
+//! and refuses any other address. Lists of threats are fetched whole, each in a closed room that cannot
+//! read the owner's files: ClamAV's by its own updater (`lists`), dangerous sites by macOS (`sites`).
 #![deny(unsafe_code)]
 
 pub mod ai;
@@ -25,6 +25,9 @@ pub mod scanner;
 pub mod sentinel;
 pub mod settings;
 mod share;
+pub mod sites;
 pub mod store;
 pub mod text;
+pub mod traps;
+pub mod version;
 pub mod watch;

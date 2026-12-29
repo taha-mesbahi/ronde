@@ -81,7 +81,9 @@
   }
 
   function show() {
-    const here = state.view === 'findings' && state.area !== 'all' ? `#findings/${state.area}` : `#${state.view}`;
+    // A screen inside another one, such as “Checks” inside “About Ronde”, lights up the link of that one.
+    const { within } = apps[0].querySelector(`[data-view="${CSS.escape(state.view)}"]`).dataset;
+    const here = state.view === 'findings' && state.area !== 'all' ? `#findings/${state.area}` : `#${within ?? state.view}`;
     for (const app of apps) {
       app.dataset.current = state.view;
       for (const view of app.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== state.view;
