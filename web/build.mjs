@@ -10,7 +10,7 @@ import { HOMES, SITE, home } from "./src/parts.mjs";
 
 const base = process.env.BASE ?? "/ronde/", read = (path) => readFileSync(path, "utf8");
 // French keeps a space before some signs, and that space must never end a line.
-const tidy = { fr: (text) => text.replace(/ ([?!:;»%])/g, "\u00a0$1").replace(/« /g, "«\u00a0") };
+const tidy = { fr: (text) => text.replace(/ ([?!:;»%])/g, "\u00a0$1").replace(/« /g, "«\u00a0").replace(/(\d) (?=\d{3}\b)/g, "$1\u00a0") };
 const texts = (folder, code) => JSON.parse((tidy[code] ?? String)(read(`src/${folder}/${code}.json`)));
 const all = Object.keys(HOMES).map((code) => ({ code, t: texts("i18n", code), guides: texts("guides", code) }));
 const shape = (value) => (Array.isArray(value) ? value.map(shape) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort().map(([k, v]) => [k, shape(v)])) : 0);

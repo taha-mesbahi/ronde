@@ -53,7 +53,7 @@ ${data ? `<script type="application/ld+json">${JSON.stringify(data).replace(/</g
 }
 
 export function top({ code, t, all, base, icons, here = "", path = HOMES }) {
-  const used = ["files", "programs", "system", "spyware", "quarantine", "pause", "copies", "network", "watchman", "behaviour", "search", "check", "ai", "done", "minus"];
+  const used = ["files", "programs", "system", "spyware", "quarantine", "pause", "copies", "network", "watchman", "behaviour", "traps", "sites", "search", "check", "ai", "done", "minus"];
   return `<body>
 <svg class="defs" width="0" height="0" aria-hidden="true"><defs>${used.map((name) => `<symbol id="i-${name}" viewBox="0 0 24 24">${icons[name]}</symbol>`).join("")}</defs></svg>
 <a class="skip" href="#content">${esc(t.skip)}</a>

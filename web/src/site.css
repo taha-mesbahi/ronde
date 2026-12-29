@@ -264,4 +264,5 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 22px; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }
   .js .questions li:not(.now) { opacity: 1; }
+  .js .bars:not(.seen) svg { scale: none; }
 }

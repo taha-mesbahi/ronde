@@ -8,7 +8,7 @@ export const SOURCES = [
   "https://www.bitdefender.com/en-us/blog/hotforsecurity/macos-threat-report-2026-browser-attacks",
 ];
 const COURT = "https://9to5mac.com/2021/05/19/craig-federighi-mac-malware-problem/";
-const AREAS = ["files", "programs", "system", "spyware"], NIGHT = ["quarantine", "pause", "copies", "network", "watchman"], ADDS = ["files", "behaviour", "copies", "network"], DECIDE = ["search", "check", "ai"];
+const AREAS = ["files", "programs", "system", "spyware"], NIGHT = ["quarantine", "pause", "traps", "copies", "network", "watchman"], ADDS = ["files", "behaviour", "traps", "sites", "copies", "network"], DECIDE = ["search", "check", "ai"];
 
 /** The same sky on every build: stars placed by a small fixed sum, never by chance. */
 function stars() {

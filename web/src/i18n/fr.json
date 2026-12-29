@@ -19,7 +19,7 @@
     "items": [
       { "h3": "Un de vos fichiers est-il dangereux ?", "p": "Elle lit les téléchargements, archives, images disque et installateurs sans les lancer, et repère les documents verrouillés par un rançongiciel." },
       { "h3": "Un programme fait-il ce qu'il ne devrait pas ?", "p": "Elle regarde qui a fait chaque programme, ce qui démarre avec votre Mac, les pubs imposées et qui peut se connecter de l'extérieur." },
-      { "h3": "Ce Mac est-il bien fermé ?", "p": "Coupe-feu, chiffrement du disque, contrôle des apps, mises à jour : elle montre ce qui est coupé et ouvre le bon réglage." },
+      { "h3": "Ce Mac est-il bien fermé ?", "p": "Coupe-feu, chiffrement du disque, écran verrouillé, contrôle à distance, sauvegarde, mises à jour : elle montre ce qui est coupé et ouvre le bon réglage." },
       { "h3": "Quelqu'un vous espionne-t-il ?", "p": "Elle cherche les traces que laisse une intrusion, et les espions connus comme Pegasus une fois les listes publiques importées." }
     ],
     "honest": "Quand un contrôle n'a pas pu aboutir, Ronde dit « Non vérifié ». Jamais « sain » à la place."
@@ -30,6 +30,7 @@
     "items": [
       { "time": "22:40", "h3": "Une facture arrive", "p": "Un virus connu se cache dans l'archive. Ronde met le fichier en quarantaine, où il ne peut plus être ouvert." },
       { "time": "23:15", "h3": "Une fenêtre demande votre mot de passe", "p": "On dirait macOS, mais c'est un voleur. Le programme derrière est mis en pause, et Ronde vous dit pourquoi." },
+      { "time": "00:30", "h3": "Un voleur ouvre le mauvais tiroir", "p": "Il cherche des portefeuilles, et tombe sur un piège posé par Ronde. Il est mis en pause, et Ronde vous dit quoi faire ensuite." },
       { "time": "01:50", "h3": "Des documents deviennent illisibles", "p": "Un rançongiciel les verrouille un par un. Ronde le met en pause après les premiers, puis vous les rend grâce à ses copies saines, si vous les avez activées." },
       { "time": "03:30", "h3": "Un programme inconnu va sur internet", "p": "Le filtre de connexions, une fois activé, le retient jusqu'à ce que vous disiez oui ou non." },
       { "time": "07:30", "h3": "Bonjour", "p": "Une phrase vous dit ce qui s'est passé. Un bouton vous dit quoi faire." }
@@ -51,6 +52,8 @@
     "items": [
       { "h3": "Les fichiers dès leur arrivée", "p": "Lus aussitôt, même au fond d'une archive." },
       { "h3": "Ce que font les programmes", "p": "Un voleur que personne ne connaît encore peut se trahir par ses gestes." },
+      { "h3": "Des pièges à voleurs de mots de passe", "p": "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas. Celui qui en ouvre un est pris." },
+      { "h3": "D'où viennent vos téléchargements", "p": "Leur origine est comparée, sur votre Mac, à une liste publique d'environ 900 000 sites et serveurs dangereux." },
       { "h3": "Des copies saines de vos documents", "p": "Pour vous les rendre après un rançongiciel, une fois l'option activée." },
       { "h3": "Ce qui sort de votre Mac", "p": "Le coupe-feu de macOS ne regarde que ce qui entre." }
     ]
@@ -82,6 +85,7 @@
     "items": [
       "Elle ne promet pas de tout attraper. Aucun outil ne le peut, et aucun laboratoire indépendant n'a encore testé Ronde.",
       "Elle met un programme dangereux en pause juste après son lancement, pas avant : Apple réserve ce droit à des entreprises agréées.",
+      "Ses pièges n'attrapent qu'un voleur qui les ouvre, et elle ne bloque pas les pages dans votre navigateur.",
       "Sans ClamAV, qui est gratuit, elle ne connaît que les règles de menaces d'Apple.",
       "Elle ne remplace ni les mises à jour, ni une sauvegarde sur un disque que l'on débranche."
     ]
@@ -92,7 +96,7 @@
       { "q": "Un Mac a-t-il besoin d'un antivirus ?", "a": "macOS a déjà de bonnes protections, et une personne qui fait ses mises à jour et utilise l'App Store est plutôt à l'abri. Mais les menaces augmentent : ESET a compté 38 % de détections de plus sur Mac au premier semestre 2026 que pendant les six mois d'avant. Une deuxième paire d'yeux aide surtout si vous installez des apps venues du web." },
       { "q": "Ronde est-elle meilleure que XProtect, l'antivirus d'Apple ?", "a": "Elles ne font pas le même travail, gardez les deux. XProtect vérifie une app à sa première ouverture et quand elle change. Ronde utilise les mêmes règles d'Apple, lit les fichiers dès leur arrivée et regarde ce que font les programmes. Aucun laboratoire indépendant ne les a comparées." },
       { "q": "Est-ce vraiment gratuit ?", "a": "Oui. Pas de compte, pas de version payante, pas de publicité. Ronde est un logiciel libre sous licence GPL-3.0 : chacun peut l'utiliser, l'étudier, le modifier et le partager." },
-      { "q": "Qu'est-ce que Ronde envoie sur internet ?", "a": "Rien sur vous ni sur vos fichiers : la partie qui les lit n'a même pas le droit d'utiliser le réseau. Si vous ajoutez ClamAV, son propre outil demande les nouvelles listes à ses serveurs toutes les quatre heures. Ils voient votre adresse internet et un numéro tiré au hasard que ClamAV donne à chaque installation. Un interrupteur permet de l'arrêter. Le filtre de connexions, facultatif, est LuLu, un programme à part d'Objective-See, qui peut chercher ses propres mises à jour." },
+      { "q": "Qu'est-ce que Ronde envoie sur internet ?", "a": "Rien sur vous ni sur vos fichiers : la partie qui les lit n'a même pas le droit d'utiliser le réseau. Une fois par jour, Ronde prend deux choses chez GitHub : une liste publique de sites dangereux, toujours entière, et le numéro de sa propre dernière version. GitHub voit votre adresse internet, jamais ce que vous téléchargez. Si vous ajoutez ClamAV, son propre outil demande les nouvelles listes à ses serveurs toutes les quatre heures. Ils voient votre adresse internet et un numéro tiré au hasard que ClamAV donne à chaque installation. Chacune de ces connexions a son interrupteur. Le filtre de connexions, facultatif, est LuLu, un programme à part d'Objective-See, qui peut chercher ses propres mises à jour." },
       { "q": "Pourquoi macOS m'avertit-il la première fois ?", "a": "Apple vérifie les apps des développeurs qui paient un compte, ce que ce projet ne fait pas. Après l'avertissement, ouvrez Réglages Système, Confidentialité et sécurité, et choisissez Ouvrir quand même. Si vous préférez, construisez Ronde vous-même à partir de son code." },
       { "q": "Sur quels Mac fonctionne-t-elle ?", "a": "Les Mac à puce Apple (M1 ou plus récent), avec macOS 14 ou plus récent. L'app entière n'a été essayée que sur macOS 27. Ses tests automatiques passent aussi sur macOS 15 et 26. Il n'y a pas de version pour les Mac Intel. L'app parle français et anglais." },
       { "q": "Peut-elle arrêter Pegasus ou une attaque zero-day ?", "a": "Aucun outil ne peut le promettre. Ces espions visent surtout les téléphones, que Ronde ne vérifie pas. Elle peut chercher leurs traces connues sur votre Mac avec les listes publiques. Contre ce genre de menace, faites vite les mises à jour et activez le mode Isolement d'Apple." },
