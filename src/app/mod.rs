@@ -61,9 +61,12 @@ pub enum Event {
     NotificationOpened,
 }
 
-/// The same thing, told twice.
+/// The same thing, told twice. Two incidents may look alike: only their moment tells them apart.
 fn is_same(one: &Finding, other: &Finding) -> bool {
-    one.title == other.title && one.summary == other.summary
+    match (one.incident(), other.incident()) {
+        (None, None) => one.title == other.title && one.summary == other.summary,
+        (one, other) => one == other,
+    }
 }
 
 /// Something serious, done only after the owner said yes in a window of macOS.
@@ -148,6 +151,10 @@ pub fn run(store: Store, at_login: bool) -> Result<(), String> {
         let _ = clicked.lock().map(|proxy| proxy.send_event(Event::NotificationOpened));
     };
     menu::listen(proxy.clone());
+    if let Err(error) = incident::gather(&store) {
+        // The page says it too, next to the check that needs this file.
+        eprintln!("The journal could not be read: {error}");
+    }
     let store = Arc::new(store);
     let settings = store.settings().map_err(|error| error.to_string())?;
     // A Mac that already had a round knows Ronde, even from before there was a welcome.
@@ -408,7 +415,11 @@ impl App {
 
     fn hear_watch(&mut self, message: Message) {
         match message {
-            Message::Alert(finding) => return self.alert(*finding),
+            Message::Alert(finding) => {
+                self.announce_finding(&finding);
+                return self.show_finding(*finding);
+            }
+            Message::Again(finding) => return self.show_finding(*finding),
             Message::Note(note) => {
                 eprintln!("{}  {}", jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S"), printable(&note));
             }
@@ -458,11 +469,14 @@ impl App {
         self.save_settings();
     }
 
-    fn alert(&mut self, finding: Finding) {
+    fn announce_finding(&mut self, finding: &Finding) {
         let lang = self.lang();
         if finding.severity != Severity::Info {
             self.announce(finding.title.get(lang), &printable(finding.summary.get(lang)));
         }
+    }
+
+    fn show_finding(&mut self, finding: Finding) {
         if self.progress.is_some() {
             self.arrived.push(finding.clone());
         }
@@ -1054,5 +1068,26 @@ pub fn remember_first(store: &Store, noticed: Noticed) -> Result<(), String> {
         Ok(None) => store.remember(&noticed.baseline()).map_err(|error| error.to_string()),
         Ok(Some(_)) => Ok(()),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checks::behaviour::Behaviour;
+    use crate::incident::{Again, Culprit, Incident, Kind};
+
+    #[test]
+    fn two_incidents_that_look_alike_stay_apart() {
+        let culprit = Culprit { program: "/bin/zsh".into(), paused: Vec::new() };
+        let kind = Kind::Behaviour(Behaviour::HiddenStart);
+        let one = Incident::new(kind, vec![culprit], vec!["launchctl load a.plist".to_owned()]);
+        let later = one.at + jiff::SignedDuration::from_mins(1);
+        let other = Incident { at: later, details: vec!["launchctl load b.plist".to_owned()], ..one.clone() };
+        let again = Incident { again: Some(Again { times: 2, last: later }), ..one.clone() };
+        let [one, other, again] = [one, other, again].map(|incident| incident.finding(&PathBuf::from("/Users/sample")));
+        assert_eq!((&one.title, &one.summary), (&other.title, &other.summary));
+        assert!(!is_same(&one, &other));
+        assert!(is_same(&one, &again));
     }
 }

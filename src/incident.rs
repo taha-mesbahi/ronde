@@ -5,7 +5,7 @@ use crate::mac::{self, Run, Signature};
 use crate::round::{Action, AiAnswer, Area, Evidence, Finding, Link, Severity};
 use crate::store::Store;
 use crate::text::{Both, both};
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io;
@@ -15,7 +15,10 @@ use std::sync::{Mutex, PoisonError};
 /// Incidents kept on disk.
 const MOST: usize = 100;
 /// How long an incident stays in the report when nobody settles it.
-const REMEMBERED: i64 = 7 * 24 * 3600;
+const REMEMBERED: i64 = 7 * DAY;
+/// The same alert is counted for this long. After that it is told again: it may have been forgotten.
+const COUNTED: i64 = DAY;
+const DAY: i64 = 24 * 3600;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
@@ -36,8 +39,17 @@ pub struct Culprit {
     pub paused: Vec<Run>,
 }
 
+/// The same programs did exactly the same thing again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Again {
+    /// How many times in all, the first one included.
+    pub times: usize,
+    pub last: Timestamp,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Incident {
+    /// The first time. Also tells this incident from the others.
     pub at: Timestamp,
     pub kind: Kind,
     pub culprits: Vec<Culprit>,
@@ -45,6 +57,8 @@ pub struct Incident {
     pub details: Vec<String>,
     /// The owner dealt with it.
     pub settled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<Again>,
 }
 
 /// Pauses a program with everything started together with it.
@@ -94,7 +108,7 @@ impl<'a> Alarm<'a> {
 
 impl Incident {
     pub fn new(kind: Kind, culprits: Vec<Culprit>, details: Vec<String>) -> Incident {
-        Incident { at: Timestamp::now(), kind, culprits, details, settled: false }
+        Incident { at: Timestamp::now(), kind, culprits, details, settled: false, again: None }
     }
 
     pub fn is_stopped(&self) -> bool {
@@ -106,8 +120,26 @@ impl Incident {
         self.culprits.iter().flat_map(|culprit| &culprit.paused).copied().filter(|run| run.is_paused()).collect()
     }
 
+    pub fn times(&self) -> usize {
+        self.again.as_ref().map_or(1, |again| again.times)
+    }
+
+    pub fn last(&self) -> Timestamp {
+        self.again.as_ref().map_or(self.at, |again| again.last)
+    }
+
+    /// Nothing new since `known`: the owner has the same thing to decide about both. An attack, a paused
+    /// program and what was already dealt with always stay apart.
+    fn repeats(&self, known: &Incident) -> bool {
+        let is_open = |one: &Incident| !one.settled && !one.is_stopped();
+        let is_attack = matches!(self.kind, Kind::Ransomware { .. });
+        let is_recent = (0..COUNTED).contains(&(self.at.as_second() - known.at.as_second()));
+        let is_same = (&self.kind, &self.culprits, &self.details) == (&known.kind, &known.culprits, &known.details);
+        is_same && is_recent && !is_attack && is_open(self) && is_open(known)
+    }
+
     pub fn is_shown(&self) -> bool {
-        let recent = Timestamp::now().as_second() - self.at.as_second() < REMEMBERED;
+        let recent = Timestamp::now().as_second() - self.last().as_second() < REMEMBERED;
         !self.settled && (recent || !self.still_paused().is_empty())
     }
 
@@ -132,6 +164,10 @@ impl Incident {
             (true, Some(count)) => count,
             (false, Some(count)) => joined(Both::same(name.clone()), ", ", count),
             (_, None) => Both::same(name.clone()),
+        };
+        let summary = match self.times() {
+            1 => summary,
+            times => joined(summary, ", ", counted(times, ("time", "times"), ("fois", "fois"))),
         };
         Finding {
             severity,
@@ -260,6 +296,10 @@ impl Incident {
         if !self.details.is_empty() {
             list.push(evidence("What it did", "Ce qu'il a fait", self.details.join("\n")));
         }
+        if let Some(again) = &self.again {
+            list.push(evidence("First time", "Première fois", clock(self.at)));
+            list.push(evidence("Last time", "Dernière fois", clock(again.last)));
+        }
         if let Kind::Ransomware { recovered: Some((folder, count)), .. } = &self.kind {
             list.push(evidence("Healthy copies", "Copies saines", format!("{} ({count})", shown(folder, home))));
         }
@@ -276,13 +316,42 @@ impl Incident {
     }
 }
 
-/// Adds one incident to those already known.
-pub fn remember(store: &Store, incident: &Incident) -> io::Result<()> {
+fn clock(at: Timestamp) -> String {
+    at.to_zoned(TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string()
+}
+
+/// Adds one incident to those already known. Returns the known one instead when this one only repeats it.
+pub fn remember(store: &Store, incident: &Incident) -> io::Result<Option<Incident>> {
     change(store, |incidents| {
-        incidents.push(incident.clone());
-        let extra = incidents.len().saturating_sub(MOST);
-        incidents.drain(..extra);
+        let repeated = add(incidents, incident.clone());
+        while incidents.len() > MOST {
+            // A noisy program must not push out the one that waits for its owner.
+            let oldest = incidents.iter().position(|one| one.settled || one.still_paused().is_empty());
+            incidents.remove(oldest.unwrap_or_default());
+        }
+        repeated
     })
+}
+
+/// Counts together the alerts that an older version of Ronde wrote one by one.
+pub fn gather(store: &Store) -> io::Result<()> {
+    change(store, |incidents| {
+        for incident in std::mem::take(incidents) {
+            add(incidents, incident);
+        }
+    })
+}
+
+/// The list stays in order: what happened last comes last.
+fn add(incidents: &mut Vec<Incident>, new: Incident) -> Option<Incident> {
+    let Some(place) = incidents.iter().rposition(|known| new.repeats(known)) else {
+        incidents.push(new);
+        return None;
+    };
+    let mut known = incidents.remove(place);
+    known.again = Some(Again { times: known.times().saturating_add(new.times()), last: new.last() });
+    incidents.push(known.clone());
+    Some(known)
 }
 
 fn change<T>(store: &Store, act: impl FnOnce(&mut Vec<Incident>) -> T) -> io::Result<T> {
@@ -346,4 +415,100 @@ fn decide(store: &Store, at: Option<Timestamp>, act: impl Fn(Run) -> bool) -> io
             })
             .sum()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    fn alert(command: &str) -> Incident {
+        let culprit = Culprit { program: "/bin/zsh".into(), paused: Vec::new() };
+        Incident::new(Kind::Behaviour(Behaviour::HiddenStart), vec![culprit], vec![command.to_owned()])
+    }
+
+    fn with_store(name: &str, act: impl FnOnce(&Store)) {
+        let folder = std::env::temp_dir().join(format!("ronde-incident-{name}-{}", std::process::id()));
+        act(&Store::open(folder.clone()).unwrap());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn counts_the_same_alert_instead_of_repeating_it() {
+        with_store("count", |store| {
+            let first = alert("launchctl bootstrap gui/501 a.plist");
+            assert_eq!(remember(store, &first).unwrap(), None);
+            for times in 2..=6 {
+                let again = alert("launchctl bootstrap gui/501 a.plist");
+                let known = remember(store, &again).unwrap().expect("the same alert");
+                assert_eq!((known.at, known.times(), known.last()), (first.at, times, again.at));
+            }
+            let journal = store.incidents().unwrap();
+            assert_eq!(journal.len(), 1);
+            let finding = journal[0].finding(Path::new("/Users/sample"));
+            assert_eq!((finding.summary.en.as_str(), finding.summary.fr.as_str()), ("zsh, 6 times", "zsh, 6 fois"));
+            // One answer is enough for all of them.
+            settle(store, first.at).unwrap();
+            assert!(!store.incidents().unwrap()[0].is_shown());
+        });
+    }
+
+    #[test]
+    fn never_hides_something_new_behind_a_known_alert() {
+        let known = alert("launchctl bootstrap gui/501 a.plist");
+        let same = || Incident { at: Timestamp::now(), ..known.clone() };
+        assert!(same().repeats(&known));
+
+        let other_command = alert("launchctl bootstrap gui/501 b.plist");
+        let mut other_program = same();
+        other_program.culprits[0].program = "/tmp/zsh".into();
+        let other_act = Incident { kind: Kind::Behaviour(Behaviour::BackupLoss), ..same() };
+        let mut paused = same();
+        paused.culprits[0].paused.extend(Run::of(std::process::id().cast_signed()));
+        assert!(paused.is_stopped());
+        let next_day = Incident { at: known.at + jiff::SignedDuration::from_hours(25), ..known.clone() };
+        let before = Incident { at: known.at - jiff::SignedDuration::from_hours(1), ..known.clone() };
+        for new in [other_command, other_program, other_act, paused.clone(), next_day, before] {
+            assert!(!new.repeats(&known), "{new:?}");
+        }
+        assert!(!same().repeats(&Incident { settled: true, ..known.clone() }));
+        assert!(!Incident { at: Timestamp::now(), ..paused.clone() }.repeats(&paused));
+        let attack = || Incident { kind: Kind::Ransomware { damaged: Vec::new(), recovered: None }, ..same() };
+        assert!(!attack().repeats(&attack()));
+    }
+
+    #[test]
+    fn gathers_what_an_older_version_wrote() {
+        with_store("gather", |store| {
+            let old = r#"{"at":"2026-12-29T12:07:12Z","kind":{"Behaviour":"HiddenStart"},"culprits":[],"details":["a"],"settled":false}"#;
+            let old: Incident = serde_json::from_str(old).unwrap();
+            let later = Incident { at: old.at + jiff::SignedDuration::from_mins(20), ..old.clone() };
+            let other = Incident { details: vec!["b".to_owned()], ..old.clone() };
+            store.save_incidents(&[old.clone(), other.clone(), later.clone()]).unwrap();
+            for _ in 0..2 {
+                gather(store).unwrap();
+                let both = Incident { again: Some(Again { times: 2, last: later.at }), ..old.clone() };
+                assert_eq!(store.incidents().unwrap(), [other.clone(), both]);
+            }
+        });
+    }
+
+    #[test]
+    fn noise_never_pushes_out_a_program_that_waits() {
+        with_store("noise", |store| {
+            let mut program = Command::new("/bin/sleep").arg("60").process_group(0).spawn().unwrap();
+            let run = Run::of(program.id().cast_signed()).unwrap();
+            let culprit = stop(run, true).unwrap();
+            let waiting = Incident { culprits: vec![culprit], ..alert("waits") };
+            remember(store, &waiting).unwrap();
+            for number in 0..MOST + 20 {
+                remember(store, &alert(&format!("noise {number}"))).unwrap();
+            }
+            let journal = store.incidents().unwrap();
+            program.kill().unwrap();
+            program.wait().unwrap();
+            assert_eq!((journal.len(), &journal[0]), (MOST, &waiting));
+        });
+    }
 }

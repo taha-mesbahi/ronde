@@ -243,6 +243,26 @@ fn stops_the_thieves_of_2026() {
     watch.wait_for("A hidden command starts with your Terminal");
 }
 
+#[test]
+fn counts_an_alert_that_comes_back() {
+    let home = Home::new("again");
+    let watch = Running::start(&mut home.ronde(&["watch", &home.path("Documents"), "--quiet"]));
+    watch.wait_for("Up to date");
+    // These files do not exist: nothing is added to this Mac.
+    let add = |name: &str| {
+        let command = format!("launchctl load /tmp/ronde-invented-{name}.plist; sleep 0.2");
+        drop(Command::new("/bin/sh").args(["-c", &command]).process_group(0).stderr(Stdio::null()).status());
+        watch.wait_for("A command adds something at startup")
+    };
+    let said = ["a", "a", "a", "b"].map(add);
+    // The shell of macOS says that it is bash.
+    for (line, end) in said.iter().zip([": bash", ": bash, 2 times", ": bash, 3 times", ": bash"]) {
+        assert!(line.ends_with(end), "{line}");
+    }
+    let journal = home.ronde(&["journal"]).output().unwrap();
+    assert_eq!(String::from_utf8(journal.stdout).unwrap().lines().count(), 2);
+}
+
 /// Work of every day that looks a little like theft. None of it may be paused, nor even reported.
 #[test]
 fn leaves_honest_work_alone() {

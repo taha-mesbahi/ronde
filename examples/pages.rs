@@ -5,7 +5,7 @@
 use ronde::checks::JOBS;
 use ronde::checks::behaviour::Behaviour;
 use ronde::filter::Filter;
-use ronde::incident::{Culprit, Incident, Kind};
+use ronde::incident::{Again, Culprit, Incident, Kind};
 use ronde::lists::Update;
 use ronde::page::desk::{Contact, Desk, Switches, Trust, Watch};
 use ronde::round::{Round, Severity, Status};
@@ -47,6 +47,7 @@ fn journal() -> Vec<Incident> {
     };
     let reported = Incident {
         settled: false,
+        again: Some(Again { times: 6, last: ago(3) }),
         ..event(Behaviour::BackupLoss, 4, "/usr/bin/tmutil", &["/usr/bin/tmutil deletelocalsnapshots /"])
     };
     let chain =
@@ -133,7 +134,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("clear".to_owned(), clear(), desk()),
         ("alert".to_owned(), alert, desk()),
         ("without-clamav".to_owned(), clear(), Desk { lists: None, ..desk() }),
-        ("newer".to_owned(), clear(), Desk { newer: Some("0.8.0".to_owned()), ..desk() }),
+        ("newer".to_owned(), clear(), Desk { newer: Some("0.9.0".to_owned()), ..desk() }),
         ("welcome".to_owned(), nothing(), new),
     ];
     states.extend((0..=JOBS.len()).map(|done| (format!("running-{done}"), nothing(), running(done))));

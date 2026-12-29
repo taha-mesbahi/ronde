@@ -12,7 +12,7 @@ use crate::incident::{self, Alarm, Incident, Kind};
 use crate::mac::{self, Run, Signature};
 use crate::outside::Outside;
 use crate::quarantine;
-use crate::round::{Action, Finding};
+use crate::round::{Action, Finding, Severity};
 use crate::scanner::{Request, Scanner};
 use crate::sentinel::{Live, Pace, Sentinel};
 use crate::store::Store;
@@ -72,6 +72,8 @@ pub enum Message {
         signatures: usize,
     },
     Alert(Box<Finding>),
+    /// Already told today, and nothing new since: it is counted, without a new notification.
+    Again(Box<Finding>),
     Note(String),
 }
 
@@ -271,10 +273,15 @@ impl Job<'_> {
     }
 
     fn report(&self, incident: Incident) {
-        (self.tell)(Message::Alert(Box::new(incident.finding(&self.options.home))));
-        if let Err(error) = incident::remember(self.store, &incident) {
+        let known = incident::remember(self.store, &incident).unwrap_or_else(|error| {
+            // A journal that cannot be written must not silence the alert.
             (self.tell)(Message::Note(format!("the incident could not be saved: {error}")));
-        }
+            None
+        });
+        let is_known = known.is_some();
+        let finding = Box::new(known.unwrap_or(incident).finding(&self.options.home));
+        let is_quiet = is_known && finding.severity != Severity::Urgent;
+        (self.tell)(if is_quiet { Message::Again(finding) } else { Message::Alert(finding) });
     }
 
     /// Compares each program that starts with known malware. Those already found clean cost nothing.

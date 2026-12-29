@@ -1,17 +1,15 @@
-v0.8.0
+v0.8.1
 
-**Ronde now stops ransomware sooner, and recognises more of what thieves did on Macs in 2026.**
+**The same alert no longer comes back again and again: Ronde counts it.**
 
-- **Ransomware is stopped sooner.** In eight runs of a fast imitation, 9 to 19 documents out of 600 were damaged before the pause. With version 0.7.0, on the same Mac and the same day, it was 29 to 42. The safe copies gave all of them back.
-- **Lookouts wait among your documents.** Two small hidden ones in Documents, Desktop, Pictures and Downloads. When one gets encrypted, the alarm goes off, even if the program works slowly.
-- **More places are followed:** Movies, Music, iCloud Drive, OneDrive and the like, and external disks, except those of Time Machine.
-- **Safe copies are on for a new installation.** If you already use Ronde, your choice stays. The switch is in the settings.
-- **New acts of thieves are recognised:** closing your apps until you type your password, silencing the alerts of macOS, running a script straight from the internet, hiding commands in the settings of the Terminal or of Git, taking the name of Google or Microsoft, replacing a wallet app by a copy.
-- **Fewer false alarms.** Encrypting copies of your files and then moving everything elsewhere is no longer taken for an attack. Neither is decoding a text and running another command beside it.
-- **A blind spot is gone.** Every few seconds, Ronde could stop watching new programs for a fifth of a second. It no longer does.
+- **One line instead of six.** When the same program does exactly the same thing again within a day, the journal says how many times, with the first and the last. One answer settles them all. Alerts that an earlier version wrote one by one are gathered too.
+- **Fewer notifications.** Only the first one is announced, unless the alert is urgent. If it goes on the next day, Ronde tells you again.
+- **Nothing new hides behind a known alert.** Another command, a paused program, ransomware, or an alert you had already settled always stays apart.
+- **Two different alerts no longer replace each other.** In the list of findings, two commands of the same program could look like one.
+- **Noise cannot erase an attack.** The journal keeps 100 lines. The alert of a paused program that waits for your answer is no longer the one that leaves.
 
-macOS may ask whether Ronde may open iCloud Drive, OneDrive or a disk. If you refuse, the rest still works.
+What was new in 0.8.0, such as the lookouts for ransomware, is [on its own page](https://github.com/taha-mesbahi/ronde/releases/tag/v0.8.0).
 
 Please read [what it cannot do](https://github.com/taha-mesbahi/ronde#what-it-cannot-do) before you rely on it. Everything was tried with harmless imitations, never with a real virus. No independent laboratory has tested it, and no outside expert has reviewed the code.
 
-For Macs with an Apple chip, macOS 14 or later. The whole app has only been tried on macOS 27. Its automatic tests also pass on macOS 15 and 26. [How to install](https://github.com/taha-mesbahi/ronde#install)
+For Macs with an Apple chip, macOS 14 or later. The whole app has only been tried on macOS 27. Its automatic tests also pass on macOS 15 and 26, except those with simulated attacks, which have only run on macOS 27. [How to install](https://github.com/taha-mesbahi/ronde#install)

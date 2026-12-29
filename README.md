@@ -54,7 +54,7 @@ When a check could not finish, Ronde says “Not checked”. It never says “cl
 
 **New versions.** Once a day Ronde reads its latest version number at GitHub, and tells you when there is a newer one. It never downloads or installs anything by itself.
 
-The journal shows what is in quarantine and what was stopped, day by day. “Been hacked?” says what to do after a theft, in the right order.
+The journal shows what is in quarantine and what was stopped, day by day. The same alert is counted, not repeated. “Been hacked?” says what to do after a theft, in the right order.
 
 **Safe copies** give back the documents that ransomware damaged, in a new folder. A copy takes no space until its document changes, and Ronde always leaves 20 GB free. They are on for a new installation, and your choice stays when you update.
 

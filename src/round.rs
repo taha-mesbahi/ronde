@@ -162,6 +162,16 @@ pub struct Finding {
     pub actions: Vec<Action>,
 }
 
+impl Finding {
+    /// Which incident of the live watch this is about.
+    pub fn incident(&self) -> Option<Timestamp> {
+        self.actions.iter().find_map(|action| match action {
+            Action::Settle(at) | Action::End(at) | Action::Release(at) => Some(*at),
+            _ => None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {

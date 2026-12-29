@@ -261,14 +261,15 @@ fn tell(message: &Message, options: &Options) {
             }
         }
         Message::Note(note) => println!("{now}  {}", printable(note)),
-        Message::Alert(finding) => {
+        Message::Alert(finding) | Message::Again(finding) => {
             let title = finding.title.get(options.lang);
             let summary = printable(finding.summary.get(options.lang));
             println!("{now}  {title}: {summary}");
             for item in &finding.evidence {
                 println!("          {}: {}", item.label.get(options.lang), printable(item.value.get(options.lang)));
             }
-            if options.notify && finding.severity != Severity::Info {
+            let is_news = matches!(message, Message::Alert(_)) && finding.severity != Severity::Info;
+            if options.notify && is_news {
                 // Passed as arguments, never pasted into the script: a file name cannot become code.
                 let script = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run";
                 let _ = mac::run("/usr/bin/osascript", &["-e", script, title, &summary]);

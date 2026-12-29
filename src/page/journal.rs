@@ -27,7 +27,7 @@ struct Entry {
 impl Entry {
     fn of_incident(incident: &Incident, finding: &Finding) -> Entry {
         Entry {
-            at: incident.at,
+            at: incident.last(),
             keep: incident.at.to_string(),
             severity: finding.severity,
             title: finding.title.clone(),
