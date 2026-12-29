@@ -31,7 +31,7 @@
       { "time": "22:40", "h3": "An invoice arrives", "p": "A known virus hides inside the archive. Ronde moves the file to quarantine, where it can no longer be opened." },
       { "time": "23:15", "h3": "A window asks for your password", "p": "It looks like macOS, but it is a thief. The program behind it is paused, and Ronde tells you why." },
       { "time": "00:30", "h3": "A thief opens the wrong drawer", "p": "It looks for wallets, and finds a trap that Ronde left there. The thief is paused, and Ronde tells you what to do next." },
-      { "time": "01:50", "h3": "Documents turn into noise", "p": "Ransomware is locking them one by one. Ronde pauses it after the first ones, then gives them back from its safe copies, if you turned them on." },
+      { "time": "01:50", "h3": "Documents turn into noise", "p": "Ransomware is locking them one by one. Ronde pauses it after the first ones, then gives them back from its safe copies." },
       { "time": "03:30", "h3": "An unknown program goes online", "p": "The connection filter, once turned on, holds it back until you say yes or no." },
       { "time": "07:30", "h3": "Good morning", "p": "One sentence tells you what happened. One button tells you what to do." }
     ]
@@ -52,9 +52,9 @@
     "items": [
       { "h3": "Files as they land", "p": "Read at once, even deep inside archives." },
       { "h3": "What programs do", "p": "A thief that no list knows yet can give itself away." },
-      { "h3": "Traps for password thieves", "p": "Empty drawers, under the name of wallets and browsers you do not have. Whoever opens one is caught." },
+      { "h3": "Traps for thieves and ransomware", "p": "Empty drawers, under the name of wallets and browsers you do not have, and small hidden documents among yours. Whoever opens a drawer or encrypts one of these documents gives itself away." },
       { "h3": "Where downloads come from", "p": "Compared on your Mac with a public list of about 900,000 dangerous sites and servers." },
-      { "h3": "Safe copies of your documents", "p": "To give them back after ransomware, once you turn them on." },
+      { "h3": "Safe copies of your documents", "p": "To give them back after ransomware. They take no space until a document changes." },
       { "h3": "What leaves your Mac", "p": "The macOS firewall only looks at what comes in." }
     ]
   },
@@ -75,9 +75,9 @@
     "longer": "Longer is better",
     "more": [
       "A test virus was in quarantine 0.6 second after it arrived.",
-      "Simulated ransomware was paused after 5 to 58 documents out of 600, and the safe copies gave all of them back."
+      "Simulated ransomware was paused after 5 to 19 documents out of 600, up to 48 while Ronde was still starting. The safe copies gave all of them back."
     ],
-    "note": "24 and 25 December 2026, one Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 with its lists of 24 December. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
+    "note": "24 to 29 December 2026, one Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 with its lists of 24 December. Ronde reads with every core, ClamAV's command with one. The files are harmless: this does not say how many real threats each one catches.",
     "link": "Run the comparison yourself"
   },
   "limits": {

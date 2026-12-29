@@ -31,7 +31,7 @@
       { "time": "22:40", "h3": "Une facture arrive", "p": "Un virus connu se cache dans l'archive. Ronde met le fichier en quarantaine, où il ne peut plus être ouvert." },
       { "time": "23:15", "h3": "Une fenêtre demande votre mot de passe", "p": "On dirait macOS, mais c'est un voleur. Le programme derrière est mis en pause, et Ronde vous dit pourquoi." },
       { "time": "00:30", "h3": "Un voleur ouvre le mauvais tiroir", "p": "Il cherche des portefeuilles, et tombe sur un piège posé par Ronde. Il est mis en pause, et Ronde vous dit quoi faire ensuite." },
-      { "time": "01:50", "h3": "Des documents deviennent illisibles", "p": "Un rançongiciel les verrouille un par un. Ronde le met en pause après les premiers, puis vous les rend grâce à ses copies saines, si vous les avez activées." },
+      { "time": "01:50", "h3": "Des documents deviennent illisibles", "p": "Un rançongiciel les verrouille un par un. Ronde le met en pause après les premiers, puis vous les rend grâce à ses copies saines." },
       { "time": "03:30", "h3": "Un programme inconnu va sur internet", "p": "Le filtre de connexions, une fois activé, le retient jusqu'à ce que vous disiez oui ou non." },
       { "time": "07:30", "h3": "Bonjour", "p": "Une phrase vous dit ce qui s'est passé. Un bouton vous dit quoi faire." }
     ]
@@ -52,9 +52,9 @@
     "items": [
       { "h3": "Les fichiers dès leur arrivée", "p": "Lus aussitôt, même au fond d'une archive." },
       { "h3": "Ce que font les programmes", "p": "Un voleur que personne ne connaît encore peut se trahir par ses gestes." },
-      { "h3": "Des pièges à voleurs de mots de passe", "p": "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas. Celui qui en ouvre un est pris." },
+      { "h3": "Des pièges à voleurs et à rançongiciels", "p": "Des tiroirs vides, au nom de portefeuilles et de navigateurs que vous n'avez pas, et de petits documents cachés parmi les vôtres. Celui qui ouvre un tiroir ou chiffre l'un de ces documents se trahit." },
       { "h3": "D'où viennent vos téléchargements", "p": "Leur origine est comparée, sur votre Mac, à une liste publique d'environ 900 000 sites et serveurs dangereux." },
-      { "h3": "Des copies saines de vos documents", "p": "Pour vous les rendre après un rançongiciel, une fois l'option activée." },
+      { "h3": "Des copies saines de vos documents", "p": "Pour vous les rendre après un rançongiciel. Elles ne prennent pas de place tant qu'un document ne change pas." },
       { "h3": "Ce qui sort de votre Mac", "p": "Le coupe-feu de macOS ne regarde que ce qui entre." }
     ]
   },
@@ -75,9 +75,9 @@
     "longer": "Le plus long est le mieux",
     "more": [
       "Un virus de test était en quarantaine 0,6 seconde après son arrivée.",
-      "Un faux rançongiciel a été mis en pause après 5 à 58 documents sur 600, et les copies saines les ont tous rendus."
+      "Un faux rançongiciel a été mis en pause après 5 à 19 documents sur 600, et jusqu'à 48 quand Ronde venait de démarrer. Les copies saines les ont tous rendus."
     ],
-    "note": "Les 24 et 25 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 avec ses listes du 24 décembre. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs : cela ne dit pas combien de vraies menaces chacun attrape.",
+    "note": "Du 24 au 29 décembre 2026, sur un seul Mac (Apple M5 Pro, macOS 27.2.1), ClamAV 1.5.5 avec ses listes du 24 décembre. Ronde lit avec tous les cœurs, la commande de ClamAV avec un seul. Les fichiers sont inoffensifs : cela ne dit pas combien de vraies menaces chacun attrape.",
     "link": "Refaire la comparaison vous-même"
   },
   "limits": {
